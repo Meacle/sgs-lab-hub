@@ -1,0 +1,169 @@
+.mod-library .sl-agent-root {
+  color: #0f172a;
+}
+
+.mod-library .sl-agent-panel {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+}
+
+.mod-library .sl-agent-session-item {
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mod-library .sl-agent-session-item:hover {
+  background: #f8fafc;
+}
+
+.mod-library .sl-agent-session-item.active {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.mod-library .sl-agent-messages {
+  min-height: 320px;
+  max-height: 64vh;
+  background: #f8fafc;
+}
+
+.mod-library .sl-agent-user {
+  max-width: min(78%, 760px);
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 1rem 1rem 0.25rem 1rem;
+  padding: 0.7rem 1rem;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.mod-library .sl-agent-assistant {
+  width: 100%;
+  min-width: 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.25rem 1rem 1rem 1rem;
+  padding: 1rem 1.15rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.mod-library .sl-agent-assistant.error {
+  border-color: #fecaca;
+  background: #fffafa;
+}
+
+.mod-library .sl-agent-md {
+  font-size: 0.9rem;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.mod-library .sl-agent-md p {
+  margin: 0.35rem 0;
+}
+
+.mod-library .sl-agent-md h3 {
+  font-size: 1.08rem;
+  font-weight: 700;
+  margin: 0.75rem 0 0.4rem;
+  color: #0f172a;
+}
+
+.mod-library .sl-agent-md h4 {
+  font-size: 0.96rem;
+  font-weight: 700;
+  margin: 0.65rem 0 0.3rem;
+  color: #1e293b;
+}
+
+.mod-library .sl-agent-md ul,
+.mod-library .sl-agent-md ol {
+  margin: 0.4rem 0;
+  padding-left: 1.35rem;
+}
+
+.mod-library .sl-agent-md ul { list-style: disc; }
+.mod-library .sl-agent-md ol { list-style: decimal; }
+
+.mod-library .sl-agent-md code {
+  background: #f1f5f9;
+  border-radius: 0.25rem;
+  padding: 0.08rem 0.3rem;
+  font-size: 0.84em;
+}
+
+.mod-library .sl-agent-md pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 0.6rem 0;
+}
+
+.mod-library .sl-agent-md pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.mod-library .sl-agent-md blockquote {
+  border-left: 3px solid #10b981;
+  padding-left: 0.75rem;
+  color: #475569;
+  margin: 0.5rem 0;
+}
+
+.mod-library .sl-agent-table {
+  margin: 0.65rem 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+}
+
+.mod-library .sl-agent-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+.mod-library .sl-agent-table th,
+.mod-library .sl-agent-table td {
+  border-bottom: 1px solid #e2e8f0;
+  border-right: 1px solid #e2e8f0;
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.mod-library .sl-agent-table th {
+  background: #f1f5f9;
+  font-weight: 600;
+  color: #334155;
+}
+
+.mod-library .sl-agent-table th:last-child,
+.mod-library .sl-agent-table td:last-child { border-right: 0; }
+.mod-library .sl-agent-table tr:last-child td { border-bottom: 0; }
+
+.mod-library .sl-agent-sticky {
+  background: #fef9c3;
+  border-left: 4px solid #f59e0b;
+  border-radius: 0.4rem;
+  color: #78350f;
+}
+
+.mod-library .sl-agent-progress-track {
+  height: 0.55rem;
+  background: #e2e8f0;
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.mod-library .sl-agent-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #059669, #10b981);
+  transition: width 0.3s ease;
+}

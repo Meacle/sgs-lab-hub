@@ -35,6 +35,7 @@ def clauses_from_standard(path: Path) -> tuple[dict[str, Any], list[dict[str, An
                 "content": str(clause.get("content") or ""),
                 "page_start": clause.get("page_start"),
                 "page_end": clause.get("page_end"),
+                "tables_md": str(clause.get("tables_md") or ""),
             }
         )
     return parsed, rows
@@ -201,8 +202,8 @@ def ingest_file(
             cur = conn.execute(
                 """
                 INSERT INTO library_clauses (
-                    doc_id, clause_no, clause_title, content, page_start, page_end, references_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    doc_id, clause_no, clause_title, content, page_start, page_end, references_json, tables_md
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     doc_id,
@@ -212,9 +213,13 @@ def ingest_file(
                     clause["page_start"],
                     clause["page_end"],
                     json.dumps(refs, ensure_ascii=False),
+                    clause.get("tables_md") or "",
                 ),
             )
             _insert_fts(conn, int(cur.lastrowid), doc_row, clause)
+        from modules.standard_library.services.ai2_store import rebuild_doc_references
+
+        rebuild_doc_references(doc_id, conn=conn)
         _recompute_latest(conn, meta["standard_code"])
     return get_document(doc_id, db_path=db_path)
 
@@ -358,6 +363,8 @@ def delete_document(doc_id: str, db_path: Path | None = None) -> None:
     doc = get_document(doc_id, db_path=db_path)
     with _connect(db_path) as conn:
         _delete_fts_for_doc(conn, doc_id)
+        conn.execute("DELETE FROM clause_references WHERE source_doc_id = ?", (doc_id,))
+        conn.execute("DELETE FROM reference_scan_log WHERE doc_id = ?", (doc_id,))
         conn.execute("DELETE FROM library_documents WHERE id = ?", (doc_id,))
         _recompute_latest(conn, doc["standard_code"])
     path = Path(doc["file_path"])

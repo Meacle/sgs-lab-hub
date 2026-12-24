@@ -67,6 +67,7 @@ class ClauseNoteBody(BaseModel):
     fixture_tip: str = ""
     fail_points: str = ""
     audit_note: str = ""
+    tag: str = ""
 
 
 class AskRequest(BaseModel):
@@ -122,8 +123,20 @@ async def library_upload(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
-            if temp.is_file():
-                temp.unlink(missing_ok=True)
+            # Windows 下 PyMuPDF 页/表格对象循环引用可能延迟释放句柄：先回收并重试，失败也不把成功入库变成 500
+            import gc
+            for _attempt in range(3):
+                gc.collect()
+                try:
+                    if temp.is_file():
+                        temp.unlink(missing_ok=True)
+                    break
+                except OSError:
+                    if _attempt == 2:
+                        pass
+                    else:
+                        import time as _time
+                        _time.sleep(0.05)
     return {"items": saved}
 
 

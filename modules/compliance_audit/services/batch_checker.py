@@ -5,6 +5,7 @@ import json
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Any
 
 from core import db as core_db
@@ -12,6 +13,9 @@ from core import file_vault
 from core.sse_runner import runner as core_sse_runner
 from modules.compliance_audit import db
 from modules.compliance_audit.services import llm_bridge, parsers, prompts
+
+
+BATCH_CHECK_TIMEOUT = 150.0
 
 
 def _clause_key(clause: str) -> str:
@@ -212,30 +216,52 @@ def run_check_sync(payload: dict[str, Any], cfg: dict[str, Any], emit=None, canc
     all_raw: list[str] = []
     all_reasoning: list[str] = []
 
+    batch_warnings: list[str] = []
+    total_batches = max(1, len(batches))
     for idx, batch in enumerate(batches, 1):
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("用户已中止核查任务")
         if emit:
-            emit(round((idx - 1) / max(1, len(batches)) * 90, 1), f"正在核查第 {idx}/{len(batches)} 批...", {"batch": idx, "total": len(batches)})
+            emit(round((idx - 1) / total_batches * 90, 1), f"正在核查第 {idx}/{len(batches)} 批...", {"batch": idx, "total": len(batches)})
         doc_text = "\n\n".join(f"=== 第 {p['page_no']} 页 ({p['file_name']}) ===\n{p['text']}" for p in batch)
         if not doc_text:
             doc_text = str(payload.get("manual_text") or "")
         user_msg = f"【标准条款原文】\n{std_content}{recheck_hint}\n\n【待核查文件内容】\n{doc_text}"
-        content, reasoning = llm_bridge.chat_with_reasoning(
-            cfg,
-            str(cfg.get("model") or ""),
-            [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}],
-        )
+        messages = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}]
+        model = str(cfg.get("model") or "")
+        executor = ThreadPoolExecutor(max_workers=1)
+        try:
+            future = executor.submit(llm_bridge.chat_with_reasoning, cfg, model, messages)
+            content, reasoning = future.result(timeout=BATCH_CHECK_TIMEOUT)
+        except FuturesTimeoutError:
+            msg = f"第 {idx}/{len(batches)} 批模型超时（>{BATCH_CHECK_TIMEOUT:g}s），已跳过该批并继续后续批次（可在结果中重审）"
+            batch_warnings.append(msg)
+            all_raw.append(f"[{msg}]")
+            if emit:
+                emit(round(idx / total_batches * 90, 1), msg, {"batch": idx, "total": len(batches), "done_batches": idx})
+            continue
+        finally:
+            executor.shutdown(wait=False)
         all_raw.append(content)
         if reasoning:
             all_reasoning.append(reasoning)
         parsed = llm_bridge.extract_json(content)
         if parsed:
             batch_results.append(parsed)
+        if emit:
+            emit(
+                round(idx / total_batches * 90, 1),
+                f"已完成第 {idx}/{len(batches)} 批核查，累计命中条款 {len(batch_results)} 组",
+                {"batch": idx, "total": len(batches), "done_batches": idx},
+            )
 
+    if emit:
+        emit(95, "正在合并核查结果并生成报告…")
     merged = llm_bridge.merge_batch_results(batch_results, spellcheck=spellcheck, is_recheck=is_recheck, red_flag_check=red_flag_check)
     if not merged:
         merged = {"summary": {"total": 0, "pass": 0, "partial": 0, "fail": 0, "na": 0, "overall_comment": "模型未返回可解析 JSON，请查看原始输出。"}, "items": []}
+    if batch_warnings:
+        merged.setdefault("warnings", []).extend(batch_warnings)
 
     if locked_items:
         existing_keys = {_clause_key(it.get("clause")) for it in merged["items"]}
@@ -279,6 +305,6 @@ def start_stream_check(payload: dict[str, Any], cfg: dict[str, Any]):
     return core_sse_runner.start_task(
         title=f"合规核查: {payload.get('standard_name') or '标准'}",
         worker_fn=_worker,
-        timeout_sec=600.0,
-        max_retries=1,
+        timeout_sec=3600.0,
+        max_retries=0,
     )

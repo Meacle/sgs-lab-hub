@@ -1,11 +1,13 @@
 import * as api from "/modules/compliance_audit/web/api.js";
 import { notify, refreshConfig, refreshHistory, refreshRules, store } from "/modules/compliance_audit/web/store.js";
 import { buildEmailDraft, makeDropHandlers, statusBadgeClass } from "/modules/compliance_audit/web/util.js";
+import { TaskProgressBar, useTaskProgress } from "/modules/compliance_audit/web/task_progress.js";
 
 const { ref, reactive, computed } = window.Vue;
 
 export default {
   name: "ComplianceManualAudit",
+  components: { TaskProgressBar },
   props: { ctx: { type: Object, required: true } },
   setup() {
     const form = reactive({
@@ -19,7 +21,8 @@ export default {
     });
     const uploadedFiles = ref([]);
     const unlockedClauses = ref([]);
-    const running = ref(false);
+    const auditProgress = useTaskProgress();
+    const running = computed(() => auditProgress.active);
     const profileResult = ref(null);
     const emailDraft = ref("");
 
@@ -61,7 +64,35 @@ export default {
       }
     };
 
+    const handleAuditDone = async (taskRes) => {
+      let item = null;
+      if (taskRes?.id) {
+        try {
+          const detail = await api.getHistory(taskRes.id);
+          item = detail.item || null;
+        } catch (e) {
+          // 回退使用任务返回结果拼装，避免详情接口短暂抖动影响结果展示
+        }
+      }
+      if (!item) {
+        const r = taskRes?.result || {};
+        const s = r.summary || {};
+        item = {
+          ...(taskRes || {}),
+          pass_count: s.pass ?? 0,
+          partial_count: s.partial ?? 0,
+          fail_count: s.fail ?? 0,
+        };
+      }
+      store.activeRun = item;
+      emailDraft.value = "";
+      const locked = taskRes?.locked_pass_count ?? item.result?.summary?.locked_pass_count ?? 0;
+      notify(`核查完成${locked ? `（锁定继承 ${locked} 条 PASS）` : ""}`);
+      await refreshHistory();
+    };
+
     const startAudit = async (parentId = null) => {
+      if (running.value) return;
       await refreshConfig();
       if (!store.activeConfig) {
         notify("请先在顶栏模型切换器或【全局设置】启用模型配置", "err");
@@ -75,9 +106,8 @@ export default {
         notify("请先上传待核查的说明书或标签文件", "err");
         return;
       }
-      running.value = true;
       try {
-        const res = await api.runAuditCheck({
+        const payload = {
           order_no: form.order_no.trim(),
           project: form.project.trim(),
           category: form.category,
@@ -90,16 +120,25 @@ export default {
           parent_id: parentId,
           incremental: form.incremental,
           unlocked_clauses: unlockedClauses.value,
+        };
+        const started = await api.startAuditStream(payload);
+        const taskRes = await auditProgress.start(started.task_id, {
+          initialMessage: "正在启动核查任务…",
+          cancelUrl: `/api/compliance/check/${started.task_id}/abort`,
         });
-        store.activeRun = res.item;
-        emailDraft.value = "";
-        notify(`核查完成${res.locked_pass_count ? `（锁定继承 ${res.locked_pass_count} 条 PASS）` : ""}`);
-        await refreshHistory();
+        await handleAuditDone(taskRes);
       } catch (err) {
-        notify(err.message || "核查失败", "err");
-      } finally {
-        running.value = false;
+        if (err?.silent) return;
+        if (err?.cancelled || auditProgress.cancelledByUser) {
+          notify("已中止本次核查");
+        } else {
+          notify(err.message || "核查失败", "err");
+        }
       }
+    };
+
+    const cancelAudit = () => {
+      auditProgress.cancel();
     };
 
     const unlockClause = (clause) => {
@@ -141,8 +180,8 @@ export default {
     };
 
     return {
-      store, form, uploadedFiles, unlockedClauses, running, profileResult, emailDraft, dropHandlers,
-      handleFiles, pickLangSegment, runProfile, startAudit, unlockClause, saveAsPrecedent,
+      store, form, uploadedFiles, unlockedClauses, running, auditProgress, profileResult, emailDraft, dropHandlers,
+      handleFiles, pickLangSegment, runProfile, startAudit, cancelAudit, unlockClause, saveAsPrecedent,
       openEmailDraft, copyText, statusBadgeClass,
       exportDocx: (id) => api.exportHistoryDocx(id).catch((e) => notify(e.message, "err")),
     };
@@ -170,7 +209,7 @@ export default {
           </select>
         </div>
 
-        <label @dragover="dropHandlers.onDragover" @drop="dropHandlers.onDrop" class="ca-dropzone block p-4 text-center cursor-pointer text-xs">
+        <label data-local-dropzone @dragover="dropHandlers.onDragover" @drop="dropHandlers.onDrop" class="ca-dropzone block p-4 text-center cursor-pointer text-xs">
           <div class="font-medium">拖入待核查说明书 / 标签文件（PDF / DOCX / XLSX / 图片）</div>
           <div class="text-slate-500 mt-0.5">自动识别多语种分区胶囊，支持一键唤起电子物理卡尺测量字高 mm</div>
           <input type="file" multiple class="hidden" @change="handleFiles($event.target.files)" />
@@ -206,6 +245,7 @@ export default {
             <button @click="startAudit(null)" :disabled="running" class="h-8 px-4 rounded bg-slate-900 dark:bg-emerald-600 text-white disabled:opacity-40">{{ running ? '核查中...' : '开始合规核查' }}</button>
           </div>
         </div>
+        <TaskProgressBar :active="auditProgress.active" :percent="auditProgress.percent" :message="auditProgress.message" :elapsed="auditProgress.elapsed" title="说明书/标签合规核查中" cancel-text="取消核查" @cancel="cancelAudit" />
       </div>
 
       <div v-if="profileResult?.profile" class="ca-card p-3 text-xs space-y-1">
@@ -220,7 +260,7 @@ export default {
             第 {{ store.activeRun.round }} 轮结果：PASS {{ store.activeRun.pass_count }} / PARTIAL {{ store.activeRun.partial_count }} / FAIL {{ store.activeRun.fail_count }}
           </div>
           <div class="flex gap-2">
-            <button @click="startAudit(store.activeRun.id)" class="px-2.5 py-1 rounded border border-emerald-400 text-emerald-700 dark:text-emerald-300">整改复核</button>
+            <button @click="startAudit(store.activeRun.id)" :disabled="running" class="px-2.5 py-1 rounded border border-emerald-400 text-emerald-700 dark:text-emerald-300 disabled:opacity-40">整改复核</button>
             <button @click="openEmailDraft" class="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700">生成双语邮件草稿</button>
             <button @click="exportDocx(store.activeRun.id)" class="px-3 py-1 rounded bg-slate-900 dark:bg-emerald-600 text-white">导出 Word</button>
           </div>
@@ -234,6 +274,9 @@ export default {
         <div v-if="(store.activeRun.result?.red_flags || []).length" class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 space-y-1">
           <div class="font-semibold text-rose-700 dark:text-rose-300">红旗风险扫雷 ({{ store.activeRun.result.red_flags.length }})</div>
           <div v-for="(rf, ri) in store.activeRun.result.red_flags" :key="ri">[{{ rf.severity }}] {{ rf.title }}（{{ rf.location }}）：{{ rf.detail }}</div>
+        </div>
+        <div v-if="(store.activeRun.result?.notices || []).length" class="p-3 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900 text-sky-800 dark:text-sky-200 space-y-1">
+          <div v-for="(n, ni) in store.activeRun.result.notices" :key="ni">{{ n }}</div>
         </div>
 
         <div class="space-y-2 max-h-[560px] overflow-auto min-w-0">

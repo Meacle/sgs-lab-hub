@@ -1,11 +1,17 @@
 import {
+  cancelCoreTask,
   cleanItems,
+  clampProgress,
   fetchExtractFromLibrary,
+  fetchExtractFromLibraryAsync,
+  formatElapsed,
   isModelConfigError,
   makeChecklistName,
   normalizeItems,
+  pollCoreTask,
   saveExtracted,
 } from "/modules/standard_library/web/extract_logic.js";
+import { ensureReadingStyles } from "/modules/standard_library/web/clause_extras.js";
 
 const { ref, reactive, computed, watch, onMounted, onUnmounted } = window.Vue;
 
@@ -20,6 +26,15 @@ export default {
     let alive = true;
     const loading = ref(true);
     const loadError = ref("");
+    const progress = ref(0);
+    const progressMessage = ref("");
+    const elapsedSec = ref(0);
+    const cancelled = ref(false);
+    const cancelling = ref(false);
+    const activeTaskId = ref("");
+    let poller = null;
+    let elapsedTimer = null;
+    let startTime = 0;
     const saving = ref(false);
     const saved = ref(false);
     const saveError = ref("");
@@ -44,36 +59,95 @@ export default {
 
     const showConfigGuide = computed(() => isModelConfigError(loadError.value));
 
+    const stopTimers = () => {
+      if (poller) { poller.stop(); poller = null; }
+      if (elapsedTimer) clearInterval(elapsedTimer);
+      elapsedTimer = null;
+    };
+
+    const elapsedText = computed(() => formatElapsed(elapsedSec.value));
+
+    const applyExtractResult = (res) => {
+      const code = res.suggested_code || props.doc?.standard_code || "";
+      sourceName.value = res.source_name || props.doc?.source_filename || props.doc?.title || "";
+      draft.code = code;
+      draft.manual_code = makeChecklistName(code, "manual");
+      draft.label_code = makeChecklistName(code, "label");
+      manualDirty.value = false;
+      labelDirty.value = false;
+      draft.prompt_addon = res.prompt_addon || "";
+      draft.warnings = Array.isArray(res.warnings) ? res.warnings.slice() : [];
+      draft.manual_items = normalizeItems(res.manual_items);
+      draft.label_items = normalizeItems(res.label_items);
+    };
+
     const runExtract = async () => {
       const docId = props.doc?.doc_id || props.doc?.id;
+      stopTimers();
       loading.value = true;
       loadError.value = "";
       saveError.value = "";
+      cancelled.value = false;
+      cancelling.value = false;
+      progress.value = 0;
+      progressMessage.value = "正在提交异步提炼任务…";
+      elapsedSec.value = 0;
+      activeTaskId.value = "";
       if (!docId) {
         loading.value = false;
         loadError.value = "缺少标准库文档 ID，无法发起提炼。";
         return;
       }
+      startTime = Date.now();
+      elapsedTimer = setInterval(() => {
+        if (alive) elapsedSec.value = Math.floor((Date.now() - startTime) / 1000);
+      }, 1000);
       try {
-        const res = await fetchExtractFromLibrary(docId);
-        if (!alive) return;
-        const code = res.suggested_code || props.doc?.standard_code || "";
-        sourceName.value = res.source_name || props.doc?.source_filename || props.doc?.title || "";
-        draft.code = code;
-        draft.manual_code = makeChecklistName(code, "manual");
-        draft.label_code = makeChecklistName(code, "label");
-        manualDirty.value = false;
-        labelDirty.value = false;
-        draft.prompt_addon = res.prompt_addon || "";
-        draft.warnings = Array.isArray(res.warnings) ? res.warnings.slice() : [];
-        draft.manual_items = normalizeItems(res.manual_items);
-        draft.label_items = normalizeItems(res.label_items);
+        const start = await fetchExtractFromLibraryAsync(docId);
+        if (!alive || cancelled.value) return;
+        let res = null;
+        if (start?.fallback || !start?.task_id) {
+          progressMessage.value = "后端未启用异步任务接口，已回退同步提炼（完成后自动展示结果）…";
+          res = await fetchExtractFromLibrary(docId);
+        } else {
+          activeTaskId.value = start.task_id;
+          poller = pollCoreTask(start.task_id, {
+            interval: 800,
+            onProgress: (task) => {
+              if (!alive || cancelled.value) return;
+              progress.value = clampProgress(task.progress);
+              if (task.message) progressMessage.value = task.message;
+            },
+          });
+          res = await poller.promise;
+        }
+        if (!alive || cancelled.value) return;
+        progress.value = 100;
+        applyExtractResult(res || {});
       } catch (err) {
-        if (!alive) return;
-        loadError.value = err?.message || "提炼请求失败，请稍后重试";
+        if (!alive || cancelled.value) return;
+        if (err?.status === "cancelled") {
+          cancelled.value = true;
+        } else {
+          loadError.value = err?.message || "提炼请求失败，请稍后重试";
+        }
       } finally {
+        stopTimers();
         if (alive) loading.value = false;
       }
+    };
+
+    const cancelExtract = async () => {
+      if (cancelling.value || !loading.value) return;
+      cancelling.value = true;
+      cancelled.value = true;
+      const tid = activeTaskId.value;
+      stopTimers();
+      loading.value = false;
+      if (tid) {
+        try { await cancelCoreTask(tid); } catch { /* 已停止本地轮询 */ }
+      }
+      if (alive) cancelling.value = false;
     };
 
     const addManualItem = () => {
@@ -97,6 +171,7 @@ export default {
     };
 
     const closeModal = () => {
+      stopTimers();
       emit("close");
     };
 
@@ -154,15 +229,17 @@ export default {
       }
     };
 
-    onMounted(runExtract);
+    onMounted(() => { ensureReadingStyles(); runExtract(); });
     onUnmounted(() => {
       alive = false;
+      stopTimers();
     });
 
     return {
       loading, loadError, showConfigGuide, saving, saved, saveError, sourceName,
+      progress, progressMessage, elapsedText, cancelled, cancelling,
       manualDirty, labelDirty, draft,
-      runExtract, addManualItem, addLabelItem, removeManualItem, removeLabelItem,
+      runExtract, cancelExtract, addManualItem, addLabelItem, removeManualItem, removeLabelItem,
       closeModal, goSettings, goStandards, onSave,
     };
   },
@@ -180,11 +257,33 @@ export default {
         </div>
 
         <div class="extract-modal-body p-5 space-y-5 text-xs">
-          <div v-if="loading" class="py-16 flex flex-col items-center justify-center text-center gap-4">
+          <div v-if="loading" data-testid="extract-progress-panel" class="py-12 flex flex-col items-center justify-center text-center gap-4">
             <div class="extract-spinner"></div>
-            <div class="text-sm font-medium text-emerald-700 dark:text-emerald-300">AI 正在通读该标准全部条款并分批提炼说明书/标签要求（长标准需几分钟，请稍候）…</div>
-            <p class="text-slate-500 max-w-lg">正在逐批解析并汇总说明书与标签/铭牌要求，期间请勿重复提交。您可随时点击右上角 × 或下方按钮关闭弹窗，后台结果不会写入。</p>
-            <button @click="closeModal" class="mt-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">关闭</button>
+            <div class="text-sm font-semibold text-emerald-700 dark:text-emerald-300">AI 正在分批提炼说明书 / 标签要求</div>
+            <div class="w-full max-w-lg space-y-2 text-left">
+              <div class="flex items-center justify-between text-xs">
+                <span data-testid="extract-progress-text" class="font-semibold text-emerald-700 dark:text-emerald-300 text-sm">{{ progress }}%</span>
+                <span class="text-slate-500" data-testid="extract-elapsed">已用时 {{ elapsedText }}</span>
+              </div>
+              <div class="sl-extract-progress-track" data-testid="extract-progress-bar">
+                <div class="sl-extract-progress-fill" :style="{ width: progress + '%' }"></div>
+              </div>
+              <div class="text-xs text-slate-600 dark:text-slate-300 text-center whitespace-pre-wrap" data-testid="extract-progress-message">{{ progressMessage || '正在分析标准条款…' }}</div>
+            </div>
+            <p class="text-slate-500 max-w-lg">系统正逐批调用模型解析说明书与标签/铭牌要求，进度实时更新。点击「取消提炼」将中止后台任务。</p>
+            <div class="flex flex-wrap justify-center gap-2 mt-1">
+              <button type="button" data-testid="cancel-extract-btn" @click="cancelExtract" :disabled="cancelling" class="px-4 py-2 rounded-lg bg-rose-600 text-white font-medium hover:bg-rose-700 disabled:opacity-50">{{ cancelling ? '正在取消…' : '取消提炼' }}</button>
+              <button type="button" @click="closeModal" class="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">关闭</button>
+            </div>
+          </div>
+
+          <div v-else-if="cancelled" data-testid="extract-cancelled-box" class="p-5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 space-y-3">
+            <div class="font-semibold text-sm">已取消提炼</div>
+            <p class="whitespace-pre-wrap leading-relaxed">已停止本次提炼任务的进度跟踪并请求后台取消，您可以重新发起提炼或直接关闭弹窗。</p>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" @click="runExtract" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-medium">重试</button>
+              <button type="button" @click="closeModal" class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200">关闭</button>
+            </div>
           </div>
 
           <div v-else-if="loadError" class="p-5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 space-y-3">
@@ -295,7 +394,7 @@ export default {
         <div class="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/95 flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs">
           <div class="flex-1 min-w-0 text-rose-600 dark:text-rose-400 font-medium whitespace-pre-wrap">{{ saveError }}</div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <button v-if="!saved" @click="onSave" :disabled="saving || loading || !!loadError" class="px-4 py-2 rounded-lg bg-emerald-600 text-white font-medium hover:bg-emerald-700 disabled:opacity-50">
+            <button v-if="!saved" @click="onSave" :disabled="saving || loading || cancelled || !!loadError" class="px-4 py-2 rounded-lg bg-emerald-600 text-white font-medium hover:bg-emerald-700 disabled:opacity-50">
               {{ saving ? '正在写入核查标准库…' : '一键保存至核查标准管理' }}
             </button>
             <button v-else disabled class="px-4 py-2 rounded-lg bg-emerald-600 text-white font-medium opacity-60 cursor-not-allowed">已保存</button>

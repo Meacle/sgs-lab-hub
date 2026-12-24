@@ -337,30 +337,52 @@ const app = createApp({
 
     // 全局防误拖跳页
     let dragCounter = 0;
+    let lastDragAt = 0;
+    const isLocalDropTarget = (e) => {
+      const t = e.target;
+      return !!(t && typeof t.closest === "function" && t.closest("[data-local-dropzone]"));
+    };
+    const resetDragState = () => { dragCounter = 0; dragActive.value = false; };
     const onWinDragEnter = (e) => {
+      if (!e.dataTransfer?.types?.includes("Files")) return;
+      if (isLocalDropTarget(e)) { resetDragState(); return; }
       e.preventDefault();
       dragCounter++;
-      if (e.dataTransfer?.types?.includes("Files")) dragActive.value = true;
+      lastDragAt = Date.now();
+      dragActive.value = true;
     };
-    const onWinDragOver = (e) => e.preventDefault();
-    const onWinDragLeave = (e) => {
+    const onWinDragOver = (e) => {
+      if (!e.dataTransfer?.types?.includes("Files")) return;
+      if (isLocalDropTarget(e)) { resetDragState(); return; }
       e.preventDefault();
+      lastDragAt = Date.now();
+      if (!dragActive.value) dragActive.value = true;
+    };
+    const onWinDragLeave = (e) => {
       dragCounter = Math.max(0, dragCounter - 1);
-      if (dragCounter === 0) dragActive.value = false;
+      if (dragCounter === 0 || !e.relatedTarget) resetDragState();
+    };
+    // 捕获阶段兜底：即使局部组件 stopPropagation，松手也必定清除遮罩且不抢传到共享文件库
+    const onWinDropCapture = (e) => {
+      resetDragState();
+      if (isLocalDropTarget(e)) return;
     };
     const onWinDrop = (e) => {
+      resetDragState();
+      if (isLocalDropTarget(e)) return;
       e.preventDefault();
-      dragCounter = 0;
-      dragActive.value = false;
       const list = Array.from(e.dataTransfer?.files || []);
       if (list.length) handleUploadFiles(list);
     };
+    const onWinDragEnd = () => resetDragState();
+    const onWinBlur = () => resetDragState();
     const onWinPaste = (e) => {
       const list = Array.from(e.clipboardData?.files || []);
       if (list.length) handleUploadFiles(list);
     };
 
     let noticeTimer = null;
+    let dragWatchTimer = null;
     let visionHideTimer = null;
     let noticePolling = false;
 
@@ -401,6 +423,9 @@ const app = createApp({
       window.addEventListener("dragover", onWinDragOver);
       window.addEventListener("dragleave", onWinDragLeave);
       window.addEventListener("drop", onWinDrop);
+      window.addEventListener("drop", onWinDropCapture, true);
+      window.addEventListener("dragend", onWinDragEnd);
+      window.addEventListener("blur", onWinBlur);
       window.addEventListener("paste", onWinPaste);
       window.addEventListener("sgs:llm-notice", onLlmNotice);
       noticeTimer = setInterval(pollNotices, 6000);
@@ -422,9 +447,13 @@ const app = createApp({
       window.removeEventListener("dragover", onWinDragOver);
       window.removeEventListener("dragleave", onWinDragLeave);
       window.removeEventListener("drop", onWinDrop);
+      window.removeEventListener("drop", onWinDropCapture, true);
+      window.removeEventListener("dragend", onWinDragEnd);
+      window.removeEventListener("blur", onWinBlur);
       window.removeEventListener("paste", onWinPaste);
       window.removeEventListener("sgs:llm-notice", onLlmNotice);
       if (noticeTimer) { clearInterval(noticeTimer); noticeTimer = null; }
+      if (dragWatchTimer) { clearInterval(dragWatchTimer); dragWatchTimer = null; }
       if (visionHideTimer) { clearTimeout(visionHideTimer); visionHideTimer = null; }
     });
 

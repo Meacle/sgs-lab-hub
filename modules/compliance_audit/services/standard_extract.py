@@ -5,6 +5,8 @@ import difflib
 import os
 import re
 import tempfile
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,7 @@ BATCH_CHAR_BUDGET = 12000
 UPLOAD_BATCH_CHAR_BUDGET = 11000
 MAX_ADDON_CHARS = 3000
 SUPPORTED_EXTS = {".pdf", ".docx", ".txt", ".md"}
+BATCH_LLM_TIMEOUT = 90.0
 
 _KEYWORD_RE = re.compile(
     r"说明书|使用说明|标签|标识|标志|铭牌|警示|警告|注意|包装|用户须知"
@@ -273,7 +276,13 @@ def _friendly_reason(exc: Exception) -> str:
         return str(exc) or exc.__class__.__name__
 
 
-def _run_extraction(ordered_batches: list[tuple[int, str]], source_name: str, standard_code: str) -> dict[str, Any]:
+def _run_extraction(
+    ordered_batches: list[tuple[int, str]],
+    source_name: str,
+    standard_code: str,
+    progress_cb: Callable[[float, str], None] | None = None,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
     if not ordered_batches:
         raise ExtractError("没有可提交提炼的文本批次")
     manual_raw: list[dict[str, str]] = []
@@ -283,27 +292,59 @@ def _run_extraction(ordered_batches: list[tuple[int, str]], source_name: str, st
     first_exc: Exception | None = None
     ok_count = 0
     total = len(ordered_batches)
+    if progress_cb is not None:
+        progress_cb(2, "已读取全部条款，正在分批规划…")
     for pos, (orig_no, body) in enumerate(ordered_batches, 1):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("用户已取消提炼任务")
+        m_count, l_count = len(manual_raw), len(label_raw)
+        if progress_cb is not None:
+            progress_cb(
+                round(5 + (pos - 1) / total * 90, 2),
+                f"正在分析第 {pos}/{total} 批标准条款（已识别说明书 {m_count} 条、标签 {l_count} 条）…",
+            )
         user_prompt = (
             f"【标准编号】{standard_code or source_name}\n"
             f"【文档名称】{source_name}\n"
             f"【批次进度】正在处理第 {pos}/{total} 批（原始批次序号 {orig_no}，全文共 {total} 批，后续批次会另行处理，勿因非高相关而跳过要求）\n\n"
             f"【本批标准原文】\n{body}"
         )
+        batch_failed = False
+        stop_for_config = False
+        executor = ThreadPoolExecutor(max_workers=1)
         try:
-            res = _normalize_batch_dict(_extract_batch(_EXTRACT_SYSTEM_PROMPT, user_prompt))
+            future = executor.submit(_extract_batch, _EXTRACT_SYSTEM_PROMPT, user_prompt)
+            res = _normalize_batch_dict(future.result(timeout=BATCH_LLM_TIMEOUT))
             ok_count += 1
             manual_raw.extend(res["manual_items"])
             label_raw.extend(res["label_items"])
             if res["prompt_addon"]:
                 addons.append(res["prompt_addon"])
+        except FuturesTimeoutError:
+            batch_failed = True
+            warnings.append(f"第 {pos} 批模型响应超时（>{BATCH_LLM_TIMEOUT:g}s），已跳过，可在预览中重试")
+            if progress_cb is not None:
+                progress_cb(round(5 + pos / total * 90, 2), f"第 {pos} 批响应超时，已跳过并继续后续批次（累计说明书 {len(manual_raw)} 条、标签 {len(label_raw)} 条）")
         except Exception as exc:  # noqa: BLE001 - 单批容错继续后续批次
+            batch_failed = True
             if first_exc is None:
                 first_exc = exc
             warnings.append(f"第 {pos} 批（原始序号 {orig_no}）提炼失败：{_friendly_reason(exc)[:200]}")
+            if progress_cb is not None:
+                progress_cb(round(5 + pos / total * 90, 2), f"第 {pos} 批提炼失败已跳过，继续后续批次")
             if exc.__class__.__name__ == "LLMConfigError":
-                break
-
+                stop_for_config = True
+        finally:
+            executor.shutdown(wait=False)
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("用户已取消提炼任务")
+        if progress_cb is not None and not batch_failed:
+            progress_cb(
+                round(5 + pos / total * 90, 2),
+                f"已完成第 {pos}/{total} 批，累计说明书 {len(manual_raw)} 条、标签 {len(label_raw)} 条",
+            )
+        if stop_for_config:
+            break
     manual_items = _merge_items(manual_raw)
     label_items = _merge_items(label_raw)
     if ok_count == 0 or (not manual_items and not label_items):
@@ -325,7 +366,12 @@ def _run_extraction(ordered_batches: list[tuple[int, str]], source_name: str, st
     }
 
 
-def extract_from_library(doc_id: str) -> dict[str, Any]:
+def extract_from_library(
+    doc_id: str,
+    *,
+    progress_cb: Callable[[float, str], None] | None = None,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
     doc_id = _s(doc_id)
     docs = sl_public_api.list_available_standards() or []
     doc_meta = next((d for d in docs if str(d.get("doc_id")) == doc_id), None)
@@ -338,7 +384,18 @@ def extract_from_library(doc_id: str) -> dict[str, Any]:
         raise ExtractError("该标准暂无可提炼的解析条款，可先在标准库中完成解析，或改用上传文件提炼")
     blocks = [_format_clause_block(c) for c in clauses if isinstance(c, dict)]
     batches = _pack_blocks(blocks, BATCH_CHAR_BUDGET)
-    return _run_extraction(batches, source_name, suggested_code)
+    return _run_extraction(batches, source_name, suggested_code, progress_cb=progress_cb, cancel_event=cancel_event)
+
+
+def precheck_library(doc_id: str) -> None:
+    """异步提炼启动前的同步预检（文档存在且已有解析条款）。"""
+    doc_id = _s(doc_id)
+    docs = sl_public_api.list_available_standards() or []
+    if not next((d for d in docs if str(d.get("doc_id")) == doc_id), None):
+        raise ExtractError("标准库中未找到指定文档", status_code=404)
+    clauses = sl_public_api.get_standard_clauses(doc_id, filter_compliance_only=False, include_notes=True) or []
+    if not clauses:
+        raise ExtractError("该标准暂无可提炼的解析条款，可先在标准库中完成解析，或改用上传文件提炼")
 
 
 def _parse_upload_segments(ext: str, tmp_path: Path, raw: bytes) -> list[tuple[str, str]]:
@@ -365,7 +422,13 @@ def _parse_upload_segments(ext: str, tmp_path: Path, raw: bytes) -> list[tuple[s
     return [(f"[第 {i} 行]", ln) for i, ln in enumerate(lines, 1)]
 
 
-def extract_from_upload(filename: str, raw: bytes) -> dict[str, Any]:
+def extract_from_upload(
+    filename: str,
+    raw: bytes,
+    *,
+    progress_cb: Callable[[float, str], None] | None = None,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
     filename = filename or "upload.txt"
     ext = Path(filename).suffix.lower()
     if ext not in SUPPORTED_EXTS:
@@ -386,7 +449,7 @@ def extract_from_upload(filename: str, raw: bytes) -> dict[str, Any]:
         raise ExtractError("未从文件中提取到文字内容（扫描版 PDF 可能无文字层，请先 OCR 或改用标准库已解析文档）")
     batches = _pack_segments(segments)
     suggested_code = (Path(filename).stem or "上传标准")[:80]
-    return _run_extraction(batches, filename, suggested_code)
+    return _run_extraction(batches, filename, suggested_code, progress_cb=progress_cb, cancel_event=cancel_event)
 
 
 def build_items_content(items: list[dict[str, str]]) -> str:

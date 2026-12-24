@@ -113,7 +113,23 @@ def search_library(
                 hits.setdefault(row["id"], _hit(row, parsed))
     ordered = list(hits.values())
     ordered.sort(key=lambda item: (not item["exact_clause"], item["standard_code"], item["clause_no"]))
-    return ordered[:limit]
+    result = ordered[:limit]
+    if result:
+        doc_ids = list({h["doc_id"] for h in result})
+        marks = ",".join("?" for _ in doc_ids)
+        from modules.standard_library.services.library_service.notes import _note_dict
+
+        with _connect(db_path) as conn:
+            nrows = conn.execute(
+                f"SELECT * FROM clause_notes WHERE doc_id IN ({marks}) ORDER BY id DESC", tuple(doc_ids)
+            ).fetchall()
+        for h in result:
+            h["notes"] = [
+                _note_dict(n) for n in nrows
+                if n["clause_id"] == h.get("clause_id")
+                or (n["clause_id"] is None and n["clause_no"] == h.get("clause_no"))
+            ]
+    return result
 
 
 def _hit(row, parsed: dict[str, Any]) -> dict[str, Any]:
@@ -134,6 +150,8 @@ def _hit(row, parsed: dict[str, Any]) -> dict[str, Any]:
         "clause_no": row["clause_no"],
         "clause_title": row["clause_title"],
         "content": row["content"],
+        "tables_md": row["tables_md"] if "tables_md" in row.keys() else "",
+        "translation_zh": row["translation_zh"] if "translation_zh" in row.keys() else "",
         "page_start": row["page_start"],
         "page_end": row["page_end"],
         "references": json.loads(row["references_json"] or "[]"),

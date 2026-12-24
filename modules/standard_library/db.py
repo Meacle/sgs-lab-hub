@@ -197,6 +197,10 @@ def _ensure_library_schema(conn: sqlite3.Connection) -> None:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_clause_notes_doc ON clause_notes(doc_id, clause_no)")
 
+    from modules.standard_library.services.ai2_store import ensure_ai2_schema
+
+    ensure_ai2_schema(conn)
+
 
 def save_comparison(
     old_filename: str,

@@ -34,6 +34,9 @@ def reextract_references(doc_id: str, db_path: Path | None = None) -> int:
                 (json.dumps(refs, ensure_ascii=False), row["id"]),
             )
             updated += 1
+    from modules.standard_library.services.ai2_store import rebuild_doc_references
+
+    rebuild_doc_references(doc_id, db_path=db_path)
     return updated
 
 

@@ -144,3 +144,22 @@ def get_order_summary(order_no: str) -> dict[str, Any]:
             "items": [],
             "error": str(exc)[:160],
         }
+
+
+
+def multihop_lookup(
+    query: str,
+    doc_ids: list[str] | None = None,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """两跳标准穿透检索（含引用链目标、通用分册前置条件与缺失分册提示）。"""
+    from modules.standard_library.services.multihop import multihop_search
+
+    return multihop_search(query, doc_ids=doc_ids, limit=limit)
+
+
+def get_reference_radar() -> list[dict[str, Any]]:
+    """返回标准库引用分册缺册雷达摘要列表。"""
+    from modules.standard_library.services.ai2_store import reference_radar
+
+    return reference_radar()

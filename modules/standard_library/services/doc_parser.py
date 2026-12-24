@@ -13,6 +13,7 @@ from docx.oxml.text.paragraph import CT_P
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 import pymupdf
+from modules.standard_library.services.table_md import page_markdown_tables
 
 SCAN_AVG_CHARS_THRESHOLD = 30.0
 
@@ -201,32 +202,9 @@ def _attach_figures(clauses: list[dict[str, Any]], page_images: dict[int, int] |
             clause["image_count"] = int(clause.get("image_count") or 0)
 
 
-def _table_lines_and_rects(page) -> tuple[list[tuple[float, list[str]]], list[Any]]:
-    """Return (y0, pipe-rows) and bboxes for real multi-cell tables. Empty when none."""
-    try:
-        found = page.find_tables()
-    except Exception:
-        return [], []
-    tables = getattr(found, "tables", None) or []
-    groups: list[tuple[float, list[str]]] = []
-    rects: list[Any] = []
-    for table in tables:
-        try:
-            data = table.extract() or []
-            bbox = table.bbox
-        except Exception:
-            continue
-        lines: list[str] = []
-        for row in data:
-            cells = [re.sub(r"\s+", " ", str(cell or "")).strip() for cell in (row or [])]
-            if sum(1 for cell in cells if cell) < 2:
-                continue
-            lines.append("| " + " | ".join(cells) + " |")
-        if len(lines) < 2:
-            continue
-        groups.append((float(bbox[1]), lines))
-        rects.append(pymupdf.Rect(bbox))
-    return groups, rects
+def _table_lines_and_rects(page) -> tuple[list[tuple[float, str]], list[Any]]:
+    """Return (y0, markdown_table) and bboxes for real tables. Empty on failure."""
+    return page_markdown_tables(page)
 
 
 def _block_inside_table(block: tuple, rects: list[Any]) -> bool:
@@ -353,11 +331,19 @@ def _format_page_range(p_start: int | None, p_end: int | None) -> str:
     return f"P.{p_start}–P.{p_end}"
 
 
+def _attach_tables_md(body: str, tables: list[str]) -> tuple[str, str]:
+    tables_md = "\n\n".join(t for t in tables if t).strip()
+    if tables_md and tables_md not in body:
+        body = (body + "\n\n【数值表格（Markdown 原表）】\n" + tables_md).strip()
+    return body, tables_md
+
+
 def chunk_into_clauses(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Group cleaned line entries ({text, page, is_heading}) into structured standard clause nodes."""
     clauses: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
     preamble_lines: list[str] = []
+    preamble_tables: list[str] = []
     preamble_pages: list[int] = []
     seen_ids: Counter[str] = Counter()
     auto_heading_counters = [0, 0, 0, 0, 0]
@@ -375,7 +361,7 @@ def chunk_into_clauses(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         nonlocal current
         if current is None:
             return
-        body = "\n".join(current["lines"]).strip()
+        body, tables_md = _attach_tables_md("\n".join(current["lines"]).strip(), current["tables"])
         base_id = current["clause_id"]
         norm_base = _normalize_clause_id(base_id)
         seen_ids[norm_base] += 1
@@ -390,6 +376,7 @@ def chunk_into_clauses(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "level": current["level"],
                 "title": current["title"],
                 "content": body,
+                "tables_md": tables_md,
                 "page_start": p_start,
                 "page_end": p_end,
                 "page_range": _format_page_range(p_start, p_end),
@@ -398,7 +385,45 @@ def chunk_into_clauses(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         )
         current = None
 
+    def _flush_preamble(clause_id: str, title: str) -> None:
+        nonlocal preamble_lines, preamble_tables, preamble_pages
+        if not preamble_lines and not preamble_tables:
+            return
+        p_start = min(preamble_pages) if preamble_pages else None
+        p_end = max(preamble_pages) if preamble_pages else None
+        body, tables_md = _attach_tables_md("\n".join(preamble_lines).strip(), preamble_tables)
+        clauses.append(
+            {
+                "clause_id": clause_id,
+                "norm_id": _normalize_clause_id(clause_id),
+                "level": 1,
+                "title": title,
+                "content": body,
+                "tables_md": tables_md,
+                "page_start": p_start,
+                "page_end": p_end,
+                "page_range": _format_page_range(p_start, p_end),
+            }
+        )
+        preamble_lines = []
+        preamble_tables = []
+        preamble_pages = []
+
     for item in entries:
+        table_md = str(item.get("table_md") or "").strip()
+        if table_md:
+            page = item.get("page")
+            if current is None:
+                preamble_lines.append(table_md)
+                preamble_tables.append(table_md)
+                if page:
+                    preamble_pages.append(page)
+            else:
+                current["tables"].append(table_md)
+                if page:
+                    current["pages"].append(page)
+            continue
+
         text = str(item.get("text") or "").strip()
         if not text:
             continue
@@ -412,23 +437,8 @@ def chunk_into_clauses(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
             auto_cid = _next_auto_heading_id(heading_level)
             matched = (auto_cid, text, min(5, heading_level))
         if matched is not None:
-            if current is None and preamble_lines:
-                p_start = min(preamble_pages) if preamble_pages else None
-                p_end = max(preamble_pages) if preamble_pages else None
-                clauses.append(
-                    {
-                        "clause_id": "0",
-                        "norm_id": "0",
-                        "level": 1,
-                        "title": "标准封面与基本信息",
-                        "content": "\n".join(preamble_lines).strip(),
-                        "page_start": p_start,
-                        "page_end": p_end,
-                        "page_range": _format_page_range(p_start, p_end),
-                    }
-                )
-                preamble_lines = []
-                preamble_pages = []
+            if current is None:
+                _flush_preamble("0", "标准封面与基本信息")
             _flush_current()
             cid, title, level = matched
             current = {
@@ -436,6 +446,7 @@ def chunk_into_clauses(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "title": title,
                 "level": level,
                 "lines": [],
+                "tables": [],
                 "pages": [page] if page else [],
                 "images": int(item.get("images") or 0),
             }
@@ -452,21 +463,8 @@ def chunk_into_clauses(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     _flush_current()
 
-    if not clauses and preamble_lines:
-        p_start = min(preamble_pages) if preamble_pages else None
-        p_end = max(preamble_pages) if preamble_pages else None
-        clauses.append(
-            {
-                "clause_id": "1",
-                "norm_id": "1",
-                "level": 1,
-                "title": "标准全文内容",
-                "content": "\n".join(preamble_lines).strip(),
-                "page_start": p_start,
-                "page_end": p_end,
-                "page_range": _format_page_range(p_start, p_end),
-            }
-        )
+    if not clauses:
+        _flush_preamble("1", "标准全文内容")
 
     return clauses
 
@@ -564,20 +562,30 @@ def _parse_pdf(
             table_groups, table_rects = _table_lines_and_rects(page)
             blocks = _order_pdf_blocks(page.get_text("blocks", clip=clip) or [], rect.width)
             blocks = [blk for blk in blocks if not _block_inside_table(blk, table_rects)]
-            items_on_page: list[tuple[str, bool]] = []
+            items_on_page: list[tuple[str, bool, str]] = []
             top_margin_y = rect.height * 0.13
             bot_margin_y = rect.height * 0.87
+            block_units: list[tuple[float, list[tuple[str, bool, str]]]] = []
             for blk in blocks:
                 y0, y1 = float(blk[1]), float(blk[3])
                 is_margin = (y0 < top_margin_y) or (y1 > bot_margin_y)
                 b_text = str(blk[4] or "")
+                unit_lines: list[tuple[str, bool, str]] = []
                 for ln in b_text.splitlines():
                     cleaned = ln.strip()
                     if cleaned:
-                        items_on_page.append((cleaned, is_margin))
-            for _y0, lines in sorted(table_groups, key=lambda item: item[0]):
-                for line in lines:
-                    items_on_page.append((line, False))
+                        unit_lines.append((cleaned, is_margin, ""))
+                if unit_lines:
+                    block_units.append((y0, unit_lines))
+            for ty, md_table in table_groups:
+                block_units.append((ty, [(md_table, False, md_table)]))
+            mid_x = rect.width * 0.5
+            left_n = sum(1 for b in blocks if float(b[2]) <= mid_x + rect.width * 0.03)
+            right_n = sum(1 for b in blocks if float(b[0]) >= mid_x - rect.width * 0.03 and float(b[2]) <= mid_x + rect.width * 0.03)
+            if not (left_n >= 2 and right_n >= 2):
+                block_units.sort(key=lambda u: u[0])
+            for _uy, unit_lines in block_units:
+                items_on_page.extend(unit_lines)
             raw_page_items.append((page_num, items_on_page))
 
         noise_keys = frequency_noise_keys(band_keys_per_page, page_count) if frequency_filter else set()
@@ -596,8 +604,8 @@ def _parse_pdf(
         for _pnum, items_on_page in raw_page_items:
             margin_unique = {
                 re.sub(r"\s+", " ", ln).strip()
-                for ln, is_margin in items_on_page
-                if is_margin and len(ln) <= 90
+                for ln, is_margin, tmd in items_on_page
+                if is_margin and not tmd and len(ln) <= 90
             }
             for u in margin_unique:
                 line_page_freq[u] += 1
@@ -614,7 +622,7 @@ def _parse_pdf(
         toc_front_limit = max(6, int(page_count * 0.25))
 
         for page_num, items_on_page in raw_page_items:
-            plain_lines = [ln for ln, _ in items_on_page]
+            plain_lines = [ln for ln, _, tmd in items_on_page if not tmd]
             in_front_zone = (page_num <= toc_front_limit) or prev_was_toc
             if skip_toc and in_front_zone and _is_toc_page(plain_lines, prev_was_toc=prev_was_toc):
                 skipped_toc_pages.append(page_num)
@@ -622,7 +630,10 @@ def _parse_pdf(
                 continue
             prev_was_toc = False
 
-            for ln, is_margin in items_on_page:
+            for ln, is_margin, tmd in items_on_page:
+                if tmd:
+                    entries.append({"text": tmd, "table_md": tmd, "page": page_num, "is_heading": False, "heading_level": 0})
+                    continue
                 norm_ln = re.sub(r"\s+", " ", ln).strip()
                 if not norm_ln:
                     continue
@@ -637,12 +648,9 @@ def _parse_pdf(
                     continue
                 if BOILERPLATE_RE.search(norm_ln):
                     continue
-                # CRITICAL: Only strip isolated page numbers / Roman page numbers when in page margin bands!
-                # Never strip body/table values like "1000", "1200", "-20", "mm", "cm", "m", "V", "DC", "C".
                 if is_margin and (PAGE_NUM_ONLY_RE.match(norm_ln) or ROMAN_PAGE_RE.match(norm_ln)):
                     continue
                 entries.append({"text": norm_ln, "page": page_num, "is_heading": False, "heading_level": 0})
-
         clauses = chunk_into_clauses(entries)
         _attach_figures(clauses, page_image_counts)
         return {

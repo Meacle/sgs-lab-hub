@@ -2,6 +2,7 @@ import * as api from "/modules/standard_library/web/api.js";
 import CompareView from "/modules/standard_library/web/compare_view.js";
 import DiffView from "/modules/standard_library/web/diff_view.js";
 import LibraryView from "/modules/standard_library/web/library_view.js";
+import StandardAgent from "/modules/standard_library/web/agent_view.js";
 import { notify, openComparisonById, refreshAiConfig, refreshComparisons, refreshDocuments, store } from "/modules/standard_library/web/store.js";
 import { shortTime } from "/modules/standard_library/web/util.js";
 
@@ -13,6 +14,7 @@ const CSS_FILES = [
   "/modules/standard_library/web/styles_diff.css",
   "/modules/standard_library/web/styles_doc.css",
   "/modules/standard_library/web/styles_extract.css",
+  "/modules/standard_library/web/styles_agent.css",
 ];
 
 function ensureModuleStyles() {
@@ -29,7 +31,7 @@ function ensureModuleStyles() {
 
 export default {
   name: "StandardLibrary",
-  components: { LibraryView, DiffView, CompareView },
+  components: { LibraryView, DiffView, CompareView, StandardAgent },
   props: {
     ctx: { type: Object, required: true },
   },
@@ -58,6 +60,7 @@ export default {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1 text-xs">
           <button @click="store.subTab = 'library'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'library' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">标准台账 ({{ store.documents.length }})</button>
+          <button @click="store.subTab = 'agent'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'agent' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">🤖 标准 AI 助手</button>
           <button @click="store.subTab = 'diff'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'diff' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">版本对比</button>
           <button @click="store.subTab = 'compare'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'compare' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">横向对比与问答</button>
           <button @click="store.subTab = 'history'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'history' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">历史记录 ({{ store.comparisons.length }})</button>
@@ -68,6 +71,7 @@ export default {
       </div>
 
       <LibraryView v-show="store.subTab === 'library'" :ctx="ctx" />
+      <StandardAgent v-show="store.subTab === 'agent'" :ctx="ctx" />
       <DiffView v-show="store.subTab === 'diff'" />
       <CompareView v-show="store.subTab === 'compare'" />
 

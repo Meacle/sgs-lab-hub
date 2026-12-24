@@ -111,12 +111,12 @@ export default {
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sl-fluid-grid">
-          <label @dragover="oldDrop.onDragover" @drop="oldDrop.onDrop" class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-4 text-center cursor-pointer hover:border-emerald-500">
+          <label data-local-dropzone @dragover="oldDrop.onDragover" @drop="oldDrop.onDrop" class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-4 text-center cursor-pointer hover:border-emerald-500">
             <div class="font-medium">旧版本 (Baseline)</div>
             <div class="text-slate-500 mt-1">{{ oldFile ? oldFile.name : '点击选择或拖入文件' }}</div>
             <input type="file" class="hidden" :accept="mode === 'doc' ? '.pdf,.docx' : '.xlsx,.xlsm'" @change="onPickOld($event.target.files)" />
           </label>
-          <label @dragover="newDrop.onDragover" @drop="newDrop.onDrop" class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-4 text-center cursor-pointer hover:border-emerald-500">
+          <label data-local-dropzone @dragover="newDrop.onDragover" @drop="newDrop.onDrop" class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-4 text-center cursor-pointer hover:border-emerald-500">
             <div class="font-medium">新版本 (Target)</div>
             <div class="text-slate-500 mt-1">{{ newFile ? newFile.name : '点击选择或拖入文件' }}</div>
             <input type="file" class="hidden" :accept="mode === 'doc' ? '.pdf,.docx' : '.xlsx,.xlsm'" @change="onPickNew($event.target.files)" />

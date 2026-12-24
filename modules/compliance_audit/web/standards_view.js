@@ -1,26 +1,31 @@
 import * as api from "/modules/compliance_audit/web/api.js";
 import { notify, refreshStandards, store } from "/modules/compliance_audit/web/store.js";
 import ExtractModal from "/modules/compliance_audit/web/extract_modal.js";
+import { TaskProgressBar, useTaskProgress } from "/modules/compliance_audit/web/task_progress.js";
 
 const { ref, reactive, computed, onMounted, watch } = window.Vue;
 
 export default {
   name: "ComplianceStandardsView",
-  components: { ExtractModal },
+  components: { ExtractModal, TaskProgressBar },
   props: { ctx: { type: Object, default: null } },
   setup(props) {
     const libDocs = ref([]);
     const libLoading = ref(false);
     const libLoadError = ref("");
     const selectedDocId = ref("");
-    const extractingLib = ref(false);
+    const libProgress = useTaskProgress();
+    const extractingLib = computed(() => libProgress.active);
     const libExtractError = ref("");
+    const libCancelTip = ref("");
 
     const uploadFile = ref(null);
     const fileInputRef = ref(null);
     const dragOver = ref(false);
-    const extractingFile = ref(false);
+    const fileProgress = useTaskProgress();
+    const extractingFile = computed(() => fileProgress.active);
     const fileExtractError = ref("");
+    const fileCancelTip = ref("");
 
     const previewData = ref(null);
     const savingStd = ref(false);
@@ -74,25 +79,29 @@ export default {
 
     const runLibraryExtract = async () => {
       libExtractError.value = "";
+      libCancelTip.value = "";
       if (!selectedDocId.value) {
         libExtractError.value = "请先在下拉框中选择一份标准库文件";
         notify("请先选择要提炼的标准", "err");
         return;
       }
-      extractingLib.value = true;
+      const docId = selectedDocId.value;
       try {
-        const res = await api.extractFromLibrary(selectedDocId.value);
+        const started = await api.extractFromLibraryAsync(docId);
+        const res = await libProgress.start(started.task_id, { initialMessage: "AI 正在通读标准全文并分批提炼…" });
         previewData.value = {
           ...res,
-          source_library_doc_id: selectedDocId.value,
-          source_name: res.source_name || selectedLibDoc.value?.title || selectedLibDoc.value?.standard_code || selectedDocId.value,
+          source_library_doc_id: res?.source_library_doc_id || docId,
+          source_name: res?.source_name || selectedLibDoc.value?.title || selectedLibDoc.value?.standard_code || docId,
         };
       } catch (err) {
-        libExtractError.value = friendlyErr(err, "提炼失败，请检查模型配置与网络");
-      } finally {
-        extractingLib.value = false;
+        if (err?.silent) return;
+        if (err?.cancelled || libProgress.cancelledByUser) libCancelTip.value = "已取消本次提炼";
+        else libExtractError.value = friendlyErr(err, "提炼失败，请检查模型配置与网络");
       }
     };
+
+    const cancelLibExtract = () => { libProgress.cancel(); };
 
     const acceptFile = (file) => {
       if (!file) return;
@@ -121,24 +130,28 @@ export default {
 
     const runFileExtract = async () => {
       fileExtractError.value = "";
+      fileCancelTip.value = "";
       if (!uploadFile.value) {
         fileExtractError.value = "请先选择或拖入一份 PDF / DOCX / TXT / MD 标准文件";
         return;
       }
-      extractingFile.value = true;
+      const file = uploadFile.value;
       try {
-        const res = await api.extractUpload(uploadFile.value);
+        const started = await api.extractUploadAsync(file);
+        const res = await fileProgress.start(started.task_id, { initialMessage: "AI 正在解析文件并分批提炼…" });
         previewData.value = {
           ...res,
           source_library_doc_id: "",
-          source_name: res.source_name || uploadFile.value.name,
+          source_name: res?.source_name || file.name,
         };
       } catch (err) {
-        fileExtractError.value = friendlyErr(err, "提炼失败，请检查模型配置与网络");
-      } finally {
-        extractingFile.value = false;
+        if (err?.silent) return;
+        if (err?.cancelled || fileProgress.cancelledByUser) fileCancelTip.value = "已取消本次提炼";
+        else fileExtractError.value = friendlyErr(err, "提炼失败，请检查模型配置与网络");
       }
     };
+
+    const cancelFileExtract = () => { fileProgress.cancel(); };
 
     const resetStdForm = () => {
       Object.assign(stdForm, {
@@ -240,6 +253,7 @@ export default {
     };
 
     onMounted(loadLibraryDocs);
+    watch(() => store.subTab, (v) => { if (v === "standards") loadLibraryDocs(); });
     watch(
       () => store.subTab,
       (tab) => {
@@ -249,8 +263,8 @@ export default {
 
     return {
       store, libDocs, libLoading, libLoadError, selectedDocId, selectedLibDoc,
-      extractingLib, libExtractError, uploadFile, fileInputRef, dragOver,
-      extractingFile, fileExtractError, previewData, savingStd, stdForm,
+      extractingLib, libExtractError, libProgress, libCancelTip, cancelLibExtract, uploadFile, fileInputRef, dragOver,
+      extractingFile, fileExtractError, fileProgress, fileCancelTip, cancelFileExtract, previewData, savingStd, stdForm,
       goSettings, runLibraryExtract, runFileExtract, openFilePicker, onFileChange, onFileDrop,
       dragOverSet: (v) => { dragOver.value = v; },
       saveStd, resetStdForm, editStd, copyStd, removeStd, importSnapshot,
@@ -282,7 +296,8 @@ export default {
           </div>
           <div class="space-y-3">
             <button @click="runLibraryExtract" :disabled="extractingLib || libLoading || !selectedDocId" class="w-full h-10 px-4 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 disabled:opacity-40">✨ AI 提炼说明书/标签要求</button>
-            <p v-if="extractingLib" class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs leading-relaxed">AI 正在通读标准全文并分批提炼，长标准可能需要几分钟，请勿关闭页面…</p>
+            <TaskProgressBar :active="libProgress.active" :percent="libProgress.percent" :message="libProgress.message" :elapsed="libProgress.elapsed" title="AI 提炼标准" @cancel="cancelLibExtract" />
+            <p v-if="libCancelTip && !libProgress.active" class="text-xs text-slate-500">{{ libCancelTip }}</p>
             <div v-if="libExtractError" class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs space-y-2">
               <p>{{ libExtractError }}</p>
               <button @click="goSettings" class="underline text-emerald-700 dark:text-emerald-300 font-medium">模型未配置或异常？去全局设置配置模型</button>
@@ -297,7 +312,7 @@ export default {
             <p class="text-xs text-slate-500">支持未入库的外部 PDF / DOCX / TXT / MD 文件，提炼后作为新核查标准保存。</p>
           </div>
           <div class="flex-1 space-y-3 text-xs">
-            <div @drop.prevent.stop="onFileDrop" @dragover.prevent.stop="dragOverSet(true)" @dragenter.prevent.stop="dragOverSet(true)" @dragleave.prevent.stop="dragOverSet(false)" @click="openFilePicker" class="ca-dropzone p-6 text-center cursor-pointer flex flex-col items-center justify-center min-h-[132px]" :class="{ 'border-emerald-500 bg-emerald-50/40': dragOver }">
+            <div data-local-dropzone @drop.prevent.stop="onFileDrop" @dragover.prevent.stop="dragOverSet(true)" @dragenter.prevent.stop="dragOverSet(true)" @dragleave.prevent.stop="dragOverSet(false)" @click="openFilePicker" class="ca-dropzone p-6 text-center cursor-pointer flex flex-col items-center justify-center min-h-[132px]" :class="{ 'border-emerald-500 bg-emerald-50/40': dragOver }">
               <template v-if="uploadFile">
                 <div class="font-semibold text-slate-800 dark:text-slate-100 text-sm break-all">{{ uploadFile.name }}</div>
                 <div class="text-slate-500 mt-1">文件大小：{{ formatSize(uploadFile.size) }}（点击可重新选择文件）</div>
@@ -311,7 +326,8 @@ export default {
           </div>
           <div class="space-y-3">
             <button @click="runFileExtract" :disabled="extractingFile || !uploadFile" class="w-full h-10 px-4 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 disabled:opacity-40">✨ AI 提炼说明书/标签要求</button>
-            <p v-if="extractingFile" class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs leading-relaxed">AI 正在通读标准全文并分批提炼，长标准可能需要几分钟，请勿关闭页面…</p>
+            <TaskProgressBar :active="fileProgress.active" :percent="fileProgress.percent" :message="fileProgress.message" :elapsed="fileProgress.elapsed" title="AI 提炼上传标准" @cancel="cancelFileExtract" />
+            <p v-if="fileCancelTip && !fileProgress.active" class="text-xs text-slate-500">{{ fileCancelTip }}</p>
             <div v-if="fileExtractError" class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs space-y-2">
               <p>{{ fileExtractError }}</p>
               <button @click="goSettings" class="underline text-emerald-700 dark:text-emerald-300 font-medium">模型未配置或异常？去全局设置配置模型</button>

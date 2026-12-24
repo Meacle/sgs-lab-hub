@@ -18,6 +18,8 @@
   - `POST /standards/extract-from-library`：入参 `{"doc_id": "..."}`；读取标准库全部解析条款（`filter_compliance_only=False`，含 `[实验室批注]` 标注的批注），按 ~12000 字符预算全量分批、高相关批次优先但全部跑完；返回 `{ok, suggested_code, source_name, manual_items, label_items, prompt_addon, warnings}`。
   - `POST /standards/extract-upload`：multipart `file`（支持 `.pdf/.docx/.txt/.md`），完整页/段解析并按 ~11000 字符预算分批提炼，契约同上。
   - `POST /standards/save-extracted`：入参 `{code, manual_code, label_code, prompt_addon, source_library_doc_id, source_name, manual_items, label_items}`；`manual_items`/`label_items` 非空分别建一条对应 category 的标准（code 默认 `{code} 说明书核查清单` / `{code} 标签核查清单`，也支持自定义），`content` 仅含 `【条款 ...】标准原文 / 核查要点` 正文，`prompt_addon` 单独存列不混入正文。
+  - `POST /standards/extract-from-library-async`、`POST /standards/extract-upload-async`：异步提炼版本（同步预检模型配置/文档/扩展名后由 `core.sse_runner` 后台执行），返回 `{"ok": true, "task_id"}`；单批 LLM 超时默认 90s 跳过并记入 `warnings`，结果额外带 `source_library_doc_id`（上传提炼为 `""`）。
+  - `GET /standards/extract-tasks/{task_id}`：查询异步提炼任务快照（也可用通用 `GET /api/core/tasks/{task_id}` 轮询进度或 `POST /api/core/tasks/{task_id}/cancel` 取消）。
 - 前端入口：`/modules/compliance_audit/web/index.js`（原生 ESM，样式限定 `.mod-compliance`）。
 - 前端入口：`/modules/compliance_audit/web/index.js`（原生 ESM，样式限定 `.mod-compliance`）。
 

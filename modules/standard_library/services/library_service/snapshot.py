@@ -195,8 +195,8 @@ def import_snapshot(zip_bytes: bytes, db_path: Path | None = None) -> dict[str, 
                 cur = conn.execute(
                     """
                     INSERT INTO library_clauses (
-                        doc_id, clause_no, clause_title, content, page_start, page_end, references_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        doc_id, clause_no, clause_title, content, page_start, page_end, references_json, tables_md
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         new_id,
@@ -206,6 +206,7 @@ def import_snapshot(zip_bytes: bytes, db_path: Path | None = None) -> dict[str, 
                         clause.get("page_start"),
                         clause.get("page_end"),
                         clause.get("references_json") or "[]",
+                        clause.get("tables_md") or "",
                     ),
                 )
                 id_map[clause.get("id")] = cur.lastrowid
@@ -215,6 +216,9 @@ def import_snapshot(zip_bytes: bytes, db_path: Path | None = None) -> dict[str, 
                     {"id": new_id, "standard_code": code, "version_label": label},
                     clause,
                 )
+            from modules.standard_library.services.ai2_store import rebuild_doc_references
+
+            rebuild_doc_references(new_id, conn=conn)
             for note in manifest.get("notes") or []:
                 if note.get("doc_id") != doc.get("id"):
                     continue

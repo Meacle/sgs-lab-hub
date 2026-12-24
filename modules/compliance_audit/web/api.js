@@ -47,19 +47,19 @@ export const listLibraryStandards = async () => jsonOrThrow(await fetch("/api/co
 export const copyStandard = async (id) =>
   jsonOrThrow(await fetch(`/api/compliance/standards/${id}/copy`, { method: "POST" }));
 
-export const extractFromLibrary = async (docId) =>
+export const extractFromLibraryAsync = async (docId) =>
   jsonOrThrow(
-    await fetch("/api/compliance/standards/extract-from-library", {
+    await fetch("/api/compliance/standards/extract-from-library-async", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ doc_id: docId }),
     })
   );
 
-export const extractUpload = async (file) => {
+export const extractUploadAsync = async (file) => {
   const fd = new FormData();
   fd.append("file", file);
-  return jsonOrThrow(await fetch("/api/compliance/standards/extract-upload", { method: "POST", body: fd }));
+  return jsonOrThrow(await fetch("/api/compliance/standards/extract-upload-async", { method: "POST", body: fd }));
 };
 
 export const saveExtracted = async (payload) =>
@@ -129,6 +129,14 @@ export const importFeedbackRules = async (file) => {
 export const runAuditCheck = async (payload) =>
   jsonOrThrow(
     await fetch("/api/compliance/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  );
+export const startAuditStream = async (payload) =>
+  jsonOrThrow(
+    await fetch("/api/compliance/check/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
