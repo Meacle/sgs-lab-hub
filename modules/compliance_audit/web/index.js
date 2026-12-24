@@ -1,25 +1,66 @@
+import ConsistencyView from "/modules/compliance_audit/web/consistency_view.js";
+import ManualAudit from "/modules/compliance_audit/web/manual_audit.js";
+import PromptsView from "/modules/compliance_audit/web/prompts_view.js";
+import StandardsAndRules from "/modules/compliance_audit/web/standards_and_rules.js";
+import {
+  refreshConfig,
+  refreshConsistencyAudits,
+  refreshHistory,
+  refreshRules,
+  refreshStandards,
+  store,
+} from "/modules/compliance_audit/web/store.js";
+
+const { onMounted } = window.Vue;
+
+function ensureStyles() {
+  const href = "/modules/compliance_audit/web/styles.css";
+  if (!document.querySelector(`link[data-mod-ca="${href}"]`)) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    link.setAttribute("data-mod-ca", href);
+    document.head.appendChild(link);
+  }
+}
+
 export default {
-  name: "ComplianceAuditPlaceholder",
+  name: "ComplianceAudit",
+  components: { ManualAudit, ConsistencyView, StandardsAndRules, PromptsView },
   props: {
     ctx: { type: Object, required: true },
   },
+  setup() {
+    onMounted(async () => {
+      ensureStyles();
+      await Promise.all([
+        refreshConfig(),
+        refreshStandards(),
+        refreshRules(),
+        refreshHistory(),
+        refreshConsistencyAudits(),
+      ]);
+    });
+    return { store };
+  },
   template: `
-    <div class="mod-compliance_audit p-6 max-w-4xl">
-      <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 shadow-sm">
-        <div class="flex items-center justify-between gap-4 mb-3">
-          <div>
-            <span class="inline-block text-xs font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 mb-2">Phase 0 模块占位</span>
-            <h2 class="text-xl font-semibold text-slate-900 dark:text-slate-100">说明书与合规核查</h2>
-          </div>
-          <span class="text-xs font-mono text-slate-500">modules/compliance_audit</span>
+    <div class="mod-compliance_audit mod-compliance p-5 max-w-7xl space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1 text-xs">
+          <button @click="store.subTab = 'manual'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'manual' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">说明书/标签核查</button>
+          <button @click="store.subTab = 'consistency'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'consistency' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">跨载体一致性稽核</button>
+          <button @click="store.subTab = 'standards'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'standards' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">标准清单与先例库 ({{ store.standards.length }})</button>
+          <button @click="store.subTab = 'prompts'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'prompts' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">提示词管理</button>
         </div>
-        <p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
-          该模块已通过 <code>app_main.py</code> 自动挂载并注册到统一单号中心。后续将复用共享底座的 <code>file_vault</code>（多语种分区、红框高亮渲染、电子物理卡尺）与 <code>llm_gateway</code>（Magpie 网关）。
-        </p>
-        <div class="text-xs text-slate-500 dark:text-slate-400">
-          路由前缀：<code>/api/compliance_audit</code> · 当前模型：<code>{{ ctx.activeModel || '未配置' }}</code>
+        <div v-if="store.toast" class="text-xs px-3 py-1.5 rounded-lg border" :class="store.toastKind === 'err' ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900' : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900'">
+          {{ store.toast }}
         </div>
       </div>
+
+      <ManualAudit v-show="store.subTab === 'manual'" :ctx="ctx" />
+      <ConsistencyView v-show="store.subTab === 'consistency'" :ctx="ctx" />
+      <StandardsAndRules v-show="store.subTab === 'standards'" />
+      <PromptsView v-show="store.subTab === 'prompts'" />
     </div>
   `,
 };

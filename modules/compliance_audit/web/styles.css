@@ -1,0 +1,51 @@
+/* compliance_audit scoped styles (.mod-compliance) */
+.mod-compliance {
+  position: relative;
+}
+.mod-compliance .ca-card {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #ffffff;
+}
+.dark .mod-compliance .ca-card {
+  border-color: rgba(148, 163, 184, 0.16);
+  background: #0f172a;
+}
+.mod-compliance .ca-dropzone {
+  border: 2px dashed rgba(100, 116, 139, 0.4);
+  border-radius: 0.75rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.mod-compliance .ca-dropzone:hover {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.04);
+}
+.mod-compliance .ca-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.12s ease;
+}
+.mod-compliance .ca-pill.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+.dark .mod-compliance .ca-pill.active {
+  background: #059669;
+  border-color: #059669;
+}
+.mod-compliance .ca-badge-pass { background: #dcfce7; color: #166534; }
+.mod-compliance .ca-badge-partial { background: #fef3c7; color: #92400e; }
+.mod-compliance .ca-badge-fail { background: #fee2e2; color: #991b1b; }
+.mod-compliance .ca-badge-na { background: #e2e8f0; color: #334155; }
+.dark .mod-compliance .ca-badge-pass { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+.dark .mod-compliance .ca-badge-partial { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+.dark .mod-compliance .ca-badge-fail { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.dark .mod-compliance .ca-badge-na { background: rgba(100, 116, 139, 0.3); color: #cbd5e1; }
