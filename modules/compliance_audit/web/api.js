@@ -44,6 +44,32 @@ export const deleteStandard = async (id) =>
   jsonOrThrow(await fetch(`/api/compliance/standards/${id}`, { method: "DELETE" }));
 
 export const listLibraryStandards = async () => jsonOrThrow(await fetch("/api/compliance/library-sync/standards"));
+export const copyStandard = async (id) =>
+  jsonOrThrow(await fetch(`/api/compliance/standards/${id}/copy`, { method: "POST" }));
+
+export const extractFromLibrary = async (docId) =>
+  jsonOrThrow(
+    await fetch("/api/compliance/standards/extract-from-library", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ doc_id: docId }),
+    })
+  );
+
+export const extractUpload = async (file) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return jsonOrThrow(await fetch("/api/compliance/standards/extract-upload", { method: "POST", body: fd }));
+};
+
+export const saveExtracted = async (payload) =>
+  jsonOrThrow(
+    await fetch("/api/compliance/standards/save-extracted", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  );
 export const previewLibraryClauses = async (docId, complianceOnly = true, includeNotes = true) => {
   const qs = new URLSearchParams({ filter_compliance_only: String(complianceOnly), include_notes: String(includeNotes) });
   return jsonOrThrow(await fetch(`/api/compliance/library-sync/clauses/${encodeURIComponent(docId)}?${qs.toString()}`));

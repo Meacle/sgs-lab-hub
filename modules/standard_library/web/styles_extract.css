@@ -1,0 +1,126 @@
+/* standard_library fluid layout & AI extract modal (.mod-library namespace) */
+.mod-library.mod-standard_library {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.mod-library .sl-fluid-grid > *,
+.mod-library .sl-fluid-flex > * {
+  min-width: 0;
+}
+
+.mod-library .sl-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
+}
+
+.mod-library .extract-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.mod-library .extract-modal-card {
+  width: min(1200px, 94vw);
+  max-width: 1200px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.mod-library .extract-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mod-library .extract-input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.mod-library .extract-input:focus {
+  outline: 2px solid rgba(16, 185, 129, 0.45);
+  outline-offset: 1px;
+}
+
+.mod-library textarea.extract-input {
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.mod-library .extract-clause-no-col {
+  width: 112px;
+  min-width: 100px;
+}
+
+.mod-library .extract-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  box-sizing: border-box;
+}
+
+.mod-library .extract-clause-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.mod-library .extract-clause-table th {
+  text-align: left;
+  padding: 8px 10px;
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.mod-library .extract-clause-table td {
+  padding: 8px 10px;
+  vertical-align: top;
+}
+
+.mod-library .extract-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: 3px solid rgba(16, 185, 129, 0.25);
+  border-top-color: #10b981;
+  animation: slExtractSpin 0.9s linear infinite;
+}
+
+@keyframes slExtractSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mod-library .extract-spinner {
+    animation: none;
+  }
+}

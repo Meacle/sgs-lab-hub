@@ -10,9 +10,12 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
+import threading
 import time
+from collections import deque
 from typing import Any, Iterator
 
 import httpx
@@ -69,11 +72,15 @@ def is_text_only_model(
     m = normalize_model_name(raw_m)
     if not m:
         return False
-    if m in ("deepseek-chat", "deepseek-reasoner", "deepseek-r1"):
+    vision_m = (
+        re.search(r"(?:^|[-_./])vl|vl(?:$|[-_./])", m) is not None
+        or any(k in m for k in ("vision", "4o", "omni", "gemini", "claude", "pixtral", "llava", "glm-4v", "qvq", "multimodal"))
+    )
+    if vision_m:
+        return False
+    if re.match(r"^deepseek-(?:chat|reasoner|r1|v3(?:\.\d+)?)(?:$|-)", m):
         return True
-    if m.startswith(("deepseek-chat-", "deepseek-reasoner-", "deepseek-r1-")):
-        return True
-    return False
+    return any(k in m for k in ("text-only", "qwen2.5-coder", "qwen3-coder"))
 
 
 def is_reasoner_model(model: str) -> bool:
@@ -235,25 +242,40 @@ def _build_headers(api_key: str) -> dict[str, str]:
     return headers
 
 
+def _model_ids(items: Any) -> list[str]:
+    """从字符串或 dict/对象模型条目提取非空模型 ID。"""
+    ids: set[str] = set()
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, str):
+            mid = item
+        elif isinstance(item, dict):
+            mid = item.get("id") or item.get("model") or item.get("name") or ""
+        else:
+            mid = getattr(item, "id", None) or getattr(item, "model", None) or ""
+        if str(mid or "").strip():
+            ids.add(str(mid).strip())
+    return sorted(ids)
+
+
 def list_models(cfg: dict[str, Any]) -> list[str]:
+    """获取全部可用模型 ID（OpenAI SDK 优先，httpx /models 兜底），去重排序。"""
     base_url = normalize_base_url(cfg.get("base_url", ""))
     if not base_url:
         raise LLMConfigError("Base URL 不能为空")
     if OpenAI is not None:
         try:
-            return sorted({m.id for m in make_client(cfg, timeout=30).models.list() if getattr(m, "id", None)})
+            return _model_ids(list(make_client(cfg, timeout=30).models.list()))
         except Exception:
             pass
-    # httpx 兜底（兼容部分仅实现 /models 的自定义网关）
-    with httpx.Client(timeout=20.0) as client:
+    with httpx.Client(timeout=25.0) as client:
         resp = client.get(f"{base_url}/models", headers=_build_headers(cfg.get("api_key", "")))
         if resp.status_code >= 400:
             raise LLMConfigError(translate_http_error(resp.status_code, resp.text))
         payload = resp.json()
     data = payload.get("data") if isinstance(payload, dict) else payload
-    if not isinstance(data, list):
-        return []
-    return sorted({str(m.get("id")).strip() for m in data if isinstance(m, dict) and m.get("id")})
+    if isinstance(data, dict):
+        data = data.get("data")
+    return _model_ids(data)
 
 
 def test_connection(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -275,25 +297,110 @@ def test_connection(cfg: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+_NOTICES: deque[dict[str, Any]] = deque(maxlen=50)
+_NOTICE_LOCK = threading.Lock()
+_NOTICE_SEQ = 0
+VISION_FALLBACK_NOTICE = "当前模型不支持图片输入，已自动切换为纯文本模式重试（图片内容已省略，字高/外观等视觉项请人工复核）"
+
+
+def record_notice(message: str) -> None:
+    """记录一条线程安全的运行提示（环形缓冲最多保留 50 条）。"""
+    global _NOTICE_SEQ
+    with _NOTICE_LOCK:
+        _NOTICE_SEQ += 1
+        _NOTICES.append({"id": _NOTICE_SEQ, "message": str(message), "ts": time.time()})
+
+
+def recent_notices() -> list[str]:
+    """非破坏性读取最近的通知文本。"""
+    with _NOTICE_LOCK:
+        return [item["message"] for item in _NOTICES]
+
+
+def drain_notices() -> list[str]:
+    """返回并清空当前未读通知文本。"""
+    with _NOTICE_LOCK:
+        items = [item["message"] for item in _NOTICES]
+        _NOTICES.clear()
+        return items
+
+
+def _is_image_block(block: Any) -> bool:
+    return isinstance(block, dict) and (block.get("type") in ("image_url", "image", "input_image") or "image_url" in block)
+
+
+def _has_images(messages: Any) -> bool:
+    """判断消息列表中是否包含图片内容块。"""
+    return any(
+        isinstance(m, dict) and isinstance(m.get("content"), list) and any(_is_image_block(b) for b in m["content"])
+        for m in messages
+    )
+
+
+def strip_images_from_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """深拷贝消息并去除图片块，合并保留文本片段，不修改原输入。"""
+    cloned = copy.deepcopy(messages)
+    for m in cloned:
+        if isinstance(m, dict) and isinstance(m.get("content"), list):
+            parts = m["content"]
+            texts = [str(b["text"]) for b in parts if isinstance(b, dict) and not _is_image_block(b) and b.get("text") is not None]
+            texts += [b for b in parts if isinstance(b, str)]
+            m["content"] = "".join(texts) if texts else str(m.get("text") or "")
+    return cloned
+
+
+def _is_bad_request(exc: Exception) -> bool:
+    s = str(exc).lower()
+    return bool(
+        getattr(exc, "status_code", None) == 400
+        or (openai is not None and isinstance(exc, openai.BadRequestError))
+        or "error code: 400" in s
+        or '"status": 400' in s or '"status":400' in s
+    )
+
+
+def is_vision_unsupported_error(exc: Exception) -> bool:
+    """判断是否为 400 且明确表示不支持图片/视觉输入的错误。"""
+    if not _is_bad_request(exc):
+        return False
+    s = str(exc).lower()
+    if any(k in s for k in ("context length", "context_length", "maximum context", "temperature", "response_format")):
+        return False
+    visual = ("image", "vision", "visual", "multimodal", "multi-modal", "modality", "input_image", "图片", "图像", "视觉")
+    reject = ("not support", "unsupported", "does not", "cannot", "can't", "only text", "text-only", "text only",
+              "invalid", "reject", "不支持", "无法处理")
+    return any(k in s for k in visual) and any(k in s for k in reject)
+
+
+def _is_param_400(exc: Exception, kw: dict[str, Any]) -> bool:
+    s = str(exc).lower()
+    return _is_bad_request(exc) and ("temperature" in s or "response_format" in s) and ("temperature" in kw or "response_format" in kw)
+
+
 def chat_with_reasoning(
     cfg: dict[str, Any],
     model: str,
     messages: list[dict[str, Any]],
     temperature: float | None = 0.1,
-) -> tuple[str, str]:
+ ) -> tuple[str, str]:
+    """非流式调用；最多 3 次尝试，兼容参数 400 与视觉 400 自动去图降级。"""
     client = make_client(cfg)
     kw = build_chat_kwargs(cfg, model, messages, stream=False, temperature=temperature)
-    try:
-        r = client.chat.completions.create(**kw)
-    except Exception as e:
-        if openai is not None and isinstance(e, openai.BadRequestError):
-            if "temperature" in str(e).lower() or "response_format" in str(e).lower():
+    vision_retried = param_retried = False
+    for attempt in range(3):
+        try:
+            r = client.chat.completions.create(**kw)
+            if vision_retried:
+                record_notice(VISION_FALLBACK_NOTICE)
+            break
+        except Exception as e:
+            if attempt < 2 and not vision_retried and is_vision_unsupported_error(e) and _has_images(kw["messages"]):
+                kw["messages"] = strip_images_from_messages(kw["messages"])
+                vision_retried = True; continue
+            if attempt < 2 and not param_retried and _is_param_400(e, kw):
                 kw.pop("temperature", None)
                 kw.pop("response_format", None)
-                r = client.chat.completions.create(**kw)
-            else:
-                raise
-        else:
+                param_retried = True; continue
             raise
     if not getattr(r, "choices", None):
         return "", ""
@@ -307,52 +414,57 @@ def chat_stream(
     stall_timeout: float = BATCH_STALL_TIMEOUT,
     cancel_event: Any = None,
     temperature: float | None = 0.1,
-) -> Iterator[dict[str, str]]:
-    """流式调用 LLM，支持无新数据超时判定、reasoning_content 解析与主动中止。"""
+ ) -> Iterator[dict[str, str]]:
+    """流式调用；在正文输出前捕获视觉/参数 400 自动回退，避免重复拼接正文。"""
     timeout = _http_timeout(stall_timeout)
     timeout_errors = _timeout_error_types()
     client = make_client(cfg, timeout=timeout, max_retries=0)
     kw = build_chat_kwargs(cfg, model, messages, stream=True, temperature=temperature)
-    try:
-        stream = client.chat.completions.create(**kw)
-    except Exception as e:
-        if isinstance(e, timeout_errors):
-            raise BatchStallTimeoutError(f"单批连续 {int(stall_timeout)} 秒无响应，已自动判定超时") from e
-        if openai is not None and isinstance(e, openai.BadRequestError):
-            if "temperature" in str(e).lower() or "response_format" in str(e).lower():
+    vision_retried = param_retried = emitted = notice_pending = False
+    for attempt in range(3):
+        stream = None
+        last_data_at = time.monotonic()
+        try:
+            stream = client.chat.completions.create(**kw)
+            if vision_retried and notice_pending and not emitted:
+                record_notice(VISION_FALLBACK_NOTICE)
+                notice_pending = False
+                yield {"type": "notice", "delta": VISION_FALLBACK_NOTICE}
+            for chunk in stream:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise CheckAbortedError("用户已中止任务")
+                now_t = time.monotonic()
+                if now_t - last_data_at > stall_timeout:
+                    raise BatchStallTimeoutError(f"单批连续 {int(stall_timeout)} 秒无新数据返回，已判定超时")
+                if not getattr(chunk, "choices", None):
+                    continue
+                content, reasoning = extract_delta_parts(chunk.choices[0].delta)
+                if reasoning:
+                    last_data_at, emitted = now_t, True
+                    yield {"type": "reasoning", "delta": reasoning}
+                if content:
+                    last_data_at, emitted = now_t, True
+                    yield {"type": "content", "delta": content}
+            break
+        except timeout_errors as e:
+            raise BatchStallTimeoutError(f"单批连续 {int(stall_timeout)} 秒无新数据返回，已判定超时") from e
+        except Exception as e:
+            if attempt < 2 and not emitted and not vision_retried and is_vision_unsupported_error(e) and _has_images(kw["messages"]):
+                kw["messages"] = strip_images_from_messages(kw["messages"])
+                vision_retried = notice_pending = True
+                continue
+            if attempt < 2 and not emitted and not param_retried and _is_param_400(e, kw):
                 kw.pop("temperature", None)
                 kw.pop("response_format", None)
-                stream = client.chat.completions.create(**kw)
-            else:
-                raise
-        else:
-            raise
-
-    last_data_at = time.monotonic()
-    try:
-        for chunk in stream:
-            if cancel_event is not None and cancel_event.is_set():
-                raise CheckAbortedError("用户已中止任务")
-            now_t = time.monotonic()
-            if now_t - last_data_at > stall_timeout:
-                raise BatchStallTimeoutError(f"单批连续 {int(stall_timeout)} 秒无新数据返回，已判定超时")
-            if not getattr(chunk, "choices", None):
+                param_retried = True
                 continue
-            delta = chunk.choices[0].delta
-            content, reasoning = extract_delta_parts(delta)
-            if reasoning:
-                last_data_at = now_t
-                yield {"type": "reasoning", "delta": reasoning}
-            if content:
-                last_data_at = now_t
-                yield {"type": "content", "delta": content}
-    except timeout_errors as e:
-        raise BatchStallTimeoutError(f"单批连续 {int(stall_timeout)} 秒无新数据返回，已判定超时") from e
-    finally:
-        try:
-            stream.close()
-        except Exception:
-            pass
+            raise
+        finally:
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
 
 
 def extract_json(text: str) -> Any | None:

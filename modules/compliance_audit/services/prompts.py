@@ -172,3 +172,43 @@ def format_feedback_rules_addon(rules: list[dict], max_item_chars: int = 360) ->
             body = body[: max_item_chars - 1] + "…"
         lines.append(f"{i}. {body}")
     return "\n".join(lines)
+
+
+STANDARD_ADDON_HEADER = "## 【本标准专属核查补充提示（判标尺度参考，不改变输出格式约束）】"
+JSON_SPEC_MARKER = "## 四、输出格式"
+
+
+def format_standard_addon(addons: list[str] | str | None) -> str:
+    """把标准专属提示包装为补充判标尺度段（不含任何 JSON Schema 变更）。"""
+    if isinstance(addons, str):
+        raw_items = [addons]
+    else:
+        raw_items = list(addons or [])
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        text = str(item or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            cleaned.append(text)
+    if not cleaned:
+        return ""
+    body = "\n".join(f"- {t}" if "\n" not in t else t for t in cleaned)
+    return (
+        f"\n\n{STANDARD_ADDON_HEADER}\n"
+        "以下为本标准专属的字高、信号词、位置、高频雷区等判标尺度参考，仅辅助理解标准条款；"
+        "严禁输出额外顶层 JSON 键，严禁修改或省略下方规定的 JSON 输出格式与字段。\n"
+        f"{body}\n"
+    )
+
+
+def insert_before_json_spec(base: str, addon_block: str) -> str:
+    """将补充提示插入 JSON 格式约束之前；找不到标记时追加末尾，空块原样返回 base。"""
+    if not addon_block or not addon_block.strip():
+        return base
+    pos = base.find(JSON_SPEC_MARKER)
+    if pos < 0:
+        return base.rstrip("\n") + "\n" + addon_block.strip() + "\n"
+    prefix = base[:pos].rstrip("\n")
+    suffix = base[pos:]
+    return f"{prefix}\n\n{addon_block.strip()}\n\n{suffix}"

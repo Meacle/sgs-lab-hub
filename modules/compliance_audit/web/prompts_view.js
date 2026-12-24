@@ -59,7 +59,7 @@ export default {
     return { tabs, activeCat, content, isDefault, schemaLocked, saving, loadCat, save, reset };
   },
   template: `
-    <div class="ca-card p-5 space-y-4">
+    <div class="ca-card w-full min-w-0 p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-sm font-semibold">提示词管理（说明书 / 标签 / 跨载体一致性）</h2>
@@ -81,7 +81,7 @@ export default {
         </div>
       </div>
 
-      <textarea v-model="content" rows="16" class="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent font-mono text-xs leading-relaxed"></textarea>
+      <textarea v-model="content" rows="18" class="w-full min-w-0 p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent font-mono text-xs leading-relaxed"></textarea>
     </div>
   `,
 };

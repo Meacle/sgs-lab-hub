@@ -118,7 +118,7 @@ export default {
     };
   },
   template: `
-    <div class="space-y-3">
+    <div class="w-full min-w-0 space-y-3">
       <div class="flex flex-wrap items-center gap-2 text-xs">
         <select v-model="statusFilter" class="h-8 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
           <option value="all">全部状态</option><option value="changed">仅看变更</option>
@@ -132,8 +132,8 @@ export default {
         <span class="text-slate-500">共 {{ filteredRows.length }} 条</span>
       </div>
 
-      <div class="grid grid-cols-1 xl:grid-cols-3 gap-3">
-        <div class="xl:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-auto max-h-[540px]">
+      <div class="sl-fluid-grid grid grid-cols-1 xl:grid-cols-3 gap-3">
+        <div class="xl:col-span-2 min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-auto max-h-[540px]">
           <table class="w-full text-xs">
             <thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-500 sticky top-0">
               <tr>
@@ -159,7 +159,7 @@ export default {
           </table>
         </div>
 
-        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
+        <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
           <div v-if="!activeRow" class="text-slate-400 text-center py-12">点击左侧任意差异行查看详情、标注与 AI 解读。</div>
           <template v-else>
             <div class="flex items-center justify-between gap-2">

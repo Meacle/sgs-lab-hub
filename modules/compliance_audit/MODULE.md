@@ -13,4 +13,14 @@
 - `public_api.py`：
   - `get_order_summary(order_no: str) -> dict`
   - `get_compliance_verdict_for_report(order_no: str) -> dict`
+  - `save_extracted_standards(payload: dict[str, Any]) -> dict`：纯 Python 入库契约（无需 HTTP Request），将 AI 提炼结果分别写入 `category='manual'` 与 `'label'` 记录，成功返回 `{"ok": True, "items": [...]}`，参数无效/异常返回 `{"ok": False, "error": "..."}`。
+- 新增标准提炼路由（均在 `/api/compliance` 前缀下）：
+  - `POST /standards/extract-from-library`：入参 `{"doc_id": "..."}`；读取标准库全部解析条款（`filter_compliance_only=False`，含 `[实验室批注]` 标注的批注），按 ~12000 字符预算全量分批、高相关批次优先但全部跑完；返回 `{ok, suggested_code, source_name, manual_items, label_items, prompt_addon, warnings}`。
+  - `POST /standards/extract-upload`：multipart `file`（支持 `.pdf/.docx/.txt/.md`），完整页/段解析并按 ~11000 字符预算分批提炼，契约同上。
+  - `POST /standards/save-extracted`：入参 `{code, manual_code, label_code, prompt_addon, source_library_doc_id, source_name, manual_items, label_items}`；`manual_items`/`label_items` 非空分别建一条对应 category 的标准（code 默认 `{code} 说明书核查清单` / `{code} 标签核查清单`，也支持自定义），`content` 仅含 `【条款 ...】标准原文 / 核查要点` 正文，`prompt_addon` 单独存列不混入正文。
 - 前端入口：`/modules/compliance_audit/web/index.js`（原生 ESM，样式限定 `.mod-compliance`）。
+- 前端入口：`/modules/compliance_audit/web/index.js`（原生 ESM，样式限定 `.mod-compliance`）。
+
+## 标准专属补充提示（prompt_addon）约定
+- `check_standards` 新增列 `prompt_addon TEXT NOT NULL DEFAULT ''`（`init_db()` 用 `PRAGMA table_info` + `ALTER TABLE` 幂等迁移；`StandardBody` 与 create/update/copy 同步支持）。
+- 审核系统提示词由 `batch_checker.build_system_prompt(..., prompt_addons=None)` 组装：优先按 `standard_ids`/`standard_id`、兜底按 `standard_name`/`code` 从 `check_standards` 收集非空 `prompt_addon`，经 `prompts.format_standard_addon` 包装后用 `prompts.insert_before_json_spec` 插入到 `## 四、输出格式` 之前；`_JSON_SPEC` 原文一字不改、位置在专属提示之后；无 `prompt_addon` 时 system prompt 与原有逻辑完全一致。

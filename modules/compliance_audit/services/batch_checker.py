@@ -46,12 +46,51 @@ def compute_incremental_locks(
     return locked, to_recheck
 
 
+def _collect_prompt_addons(
+    standard_name: str = "",
+    standard_id: Any = None,
+    standard_ids: list[Any] | None = None,
+) -> list[str]:
+    """按选中的 standard_ids/standard_id 优先、standard_name/code 兜底收集非空 prompt_addon。"""
+    addons: list[str] = []
+    seen: set[str] = set()
+
+    def _push(rows: list[dict[str, Any]]) -> None:
+        for r in rows:
+            txt = str(r.get("prompt_addon") or "").strip()
+            if txt and txt not in seen:
+                seen.add(txt)
+                addons.append(txt)
+
+    raw_ids = list(standard_ids or [])
+    if standard_id is not None:
+        raw_ids.append(standard_id)
+    ids: list[int] = []
+    for i in raw_ids:
+        try:
+            n = int(i)
+            if n > 0 and n not in ids:
+                ids.append(n)
+        except (TypeError, ValueError):
+            continue
+    if ids:
+        ph = ",".join("?" for _ in ids)
+        _push(db.query(f"SELECT id, prompt_addon FROM check_standards WHERE id IN ({ph}) ORDER BY id", tuple(ids)))
+    if not addons and (standard_name or "").strip():
+        name = standard_name.strip()
+        _push(db.query("SELECT id, prompt_addon FROM check_standards WHERE code = ? ORDER BY id", (name,)))
+        if not addons:
+            _push(db.query("SELECT id, prompt_addon FROM check_standards WHERE code LIKE ? ORDER BY id LIMIT 10", (f"%{name}%",)))
+    return addons
+
+
 def build_system_prompt(
     category: str,
     standard_name: str,
     spellcheck: bool = False,
     is_recheck: bool = False,
     red_flag_check: bool = False,
+    prompt_addons: list[str] | None = None,
 ) -> tuple[str, list[int]]:
     base = db.get_prompt("label" if category == "label" else "manual")
     rules = db.match_feedback_rules(standard_name, category)
@@ -63,6 +102,10 @@ def build_system_prompt(
         base += prompts.RECHECK_ADDON
     if red_flag_check:
         base += prompts.RED_FLAG_ADDON
+    addons = list(prompt_addons) if prompt_addons is not None else _collect_prompt_addons(standard_name=standard_name)
+    addon_block = prompts.format_standard_addon(addons)
+    if addon_block:
+        base = prompts.insert_before_json_spec(base, addon_block)
     return base, [int(r["id"]) for r in rules if r.get("id")]
 
 
@@ -160,7 +203,10 @@ def run_check_sync(payload: dict[str, Any], cfg: dict[str, Any], emit=None, canc
         else:
             recheck_hint = f"\n\n【全量复查模式】上轮变动页：{diff_info['changed_pages']}"
 
-    sys_prompt, rule_ids = build_system_prompt(category, std_name, spellcheck, is_recheck, red_flag_check)
+    sys_prompt, rule_ids = build_system_prompt(
+        category, std_name, spellcheck, is_recheck, red_flag_check,
+        prompt_addons=_collect_prompt_addons(std_name, payload.get("standard_id"), payload.get("standard_ids")),
+    )
     batches = parsers.slice_page_batches(pages, batch_size=5, overlap=1) if pages else [[]]
     batch_results: list[dict[str, Any]] = []
     all_raw: list[str] = []
@@ -209,6 +255,17 @@ def run_check_sync(payload: dict[str, Any], cfg: dict[str, Any], emit=None, canc
     if rule_ids:
         db.increment_feedback_hits(rule_ids)
 
+    try:
+        from core import llm_gateway
+        for _fn_name in ("recent_notices", "drain_notices"):
+            _fn = getattr(llm_gateway, _fn_name, None)
+            if callable(_fn):
+                _notices = _fn() or []
+                if _notices:
+                    merged["notices"] = [str(n) for n in _notices]
+                break
+    except Exception:
+        pass
     duration = time.perf_counter() - t0
     run_id = _persist_run(payload, merged, "\n\n".join(all_raw), "\n\n".join(all_reasoning), duration, pages, cfg)
     return {"id": run_id, "result": merged, "duration": round(duration, 2), "locked_pass_count": len(locked_items)}

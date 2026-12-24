@@ -1,4 +1,5 @@
 import * as api from "/modules/standard_library/web/api.js";
+import ExtractModal from "/modules/standard_library/web/extract_modal.js";
 import { notify, refreshDocuments, store } from "/modules/standard_library/web/store.js";
 import { makeDropHandlers, shortTime } from "/modules/standard_library/web/util.js";
 
@@ -6,6 +7,7 @@ const { ref, reactive, computed } = window.Vue;
 
 export default {
   name: "StandardLibraryView",
+  components: { ExtractModal },
   props: { ctx: { type: Object, required: true } },
   setup() {
     const uploading = ref(false);
@@ -18,6 +20,24 @@ export default {
     const clauseDrawer = reactive({ open: false, doc: null, clauses: [], filter: "" });
     const editModal = reactive({ open: false, doc: null, form: {} });
     const noteForm = reactive({ clause_id: null, equipment_code: "", fixture_tip: "", fail_points: "", audit_note: "" });
+    const extractModal = reactive({ open: false, doc: null });
+    const openExtract = (d) => {
+      extractModal.doc = {
+        id: d.id,
+        doc_id: d.doc_id || d.id,
+        standard_code: d.standard_code || "",
+        title: d.title || d.source_filename || "",
+        source_filename: d.source_filename || "",
+        version_label: d.version_label || "",
+      };
+      extractModal.open = true;
+    };
+    const closeExtract = () => { extractModal.open = false; };
+    const toolbarDocId = ref("");
+    const openToolbarExtract = () => {
+      const d = store.documents.find((x) => (x.doc_id || x.id) === toolbarDocId.value);
+      if (d) openExtract(d);
+    };
 
     const filteredDocs = computed(() => {
       const q = filterCode.value.trim().toLowerCase();
@@ -228,11 +248,11 @@ export default {
       chainModal, clauseDrawer, filteredClauses, editModal, noteForm, dropHandlers, shortTime,
       onFileInput, onImportSnapshot, onExportSnapshot, openEdit, saveEdit,
       makeLatest, reextract, removeDoc, openChain, openClauses, startNote, submitNote, removeNote,
-      runSearch, toggleSelectDoc,
+      runSearch, toggleSelectDoc, extractModal, openExtract, closeExtract, toolbarDocId, openToolbarExtract,
     };
   },
   template: `
-    <div class="space-y-4">
+    <div class="w-full min-w-0 space-y-4">
       <div class="rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3"
            @dragover="dropHandlers.onDragover" @drop="dropHandlers.onDrop">
         <div class="text-sm">
@@ -252,7 +272,16 @@ export default {
         </div>
       </div>
 
-      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex flex-wrap items-center gap-2 text-xs">
+      <div class="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 p-3 flex flex-wrap items-center gap-2 text-xs">
+        <span class="font-medium">从标准库提炼核查规则</span>
+        <select v-model="toolbarDocId" class="h-8 flex-1 min-w-[220px] max-w-full px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+          <option value="">请选择一本已入库标准…</option>
+          <option v-for="d in store.documents" :key="d.id" :value="d.doc_id || d.id">{{ d.standard_code || d.source_filename }} · {{ d.title }}</option>
+        </select>
+        <button @click="openToolbarExtract" :disabled="!toolbarDocId" class="h-8 px-3 rounded bg-emerald-600 text-white font-medium disabled:opacity-40 whitespace-nowrap">✨ AI 提炼说明书/标签要求</button>
+        <span v-if="!store.documents.length" class="text-slate-500">（标准库暂无已入库文档，也可到「核查标准管理」直接上传标准文件提炼）</span>
+      </div>
+
         <input v-model="searchQuery" @keyup.enter="runSearch" placeholder="跨标准全文检索（例如：warning label / 冲击测试 / EN 71）" class="flex-1 min-w-[240px] h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
         <button @click="runSearch" class="h-8 px-3 rounded bg-slate-900 dark:bg-emerald-600 text-white">{{ searching ? '检索中...' : '全文检索' }}</button>
         <input v-model="filterCode" placeholder="过滤台账..." class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
@@ -296,6 +325,7 @@ export default {
                 <button @click="openEdit(d)" class="px-2 py-1 rounded border border-slate-300 dark:border-slate-700">编辑</button>
                 <button v-if="!d.is_latest" @click="makeLatest(d)" class="px-2 py-1 rounded border border-emerald-400 text-emerald-700 dark:text-emerald-300">设现行</button>
                 <button @click="reextract(d)" class="px-2 py-1 rounded border border-slate-300 dark:border-slate-700">重解析</button>
+                <button @click="openExtract(d)" class="px-2 py-1 rounded border border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 whitespace-nowrap">✨ AI 提炼说明书/标签要求</button>
                 <button @click="removeDoc(d)" class="px-2 py-1 rounded border border-rose-300 text-rose-600">删</button>
               </td>
             </tr>
@@ -371,6 +401,7 @@ export default {
           <div class="flex justify-end gap-2"><button @click="editModal.open = false" class="px-3 py-1.5 rounded border">取消</button><button @click="saveEdit" class="px-3 py-1.5 rounded bg-emerald-600 text-white">保存</button></div>
         </div>
       </div>
+      <ExtractModal v-if="extractModal.open" :doc="extractModal.doc" :ctx="ctx" @close="closeExtract" />
     </div>
   `,
 };

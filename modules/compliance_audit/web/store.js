@@ -3,7 +3,8 @@ import * as api from "/modules/compliance_audit/web/api.js";
 const { reactive } = window.Vue;
 
 export const store = reactive({
-  subTab: "manual", // manual | consistency | standards | prompts
+  subTab: "manual", // manual | consistency | standards | rules | prompts
+  standardsLoaded: false,
   standards: [],
   rules: [],
   history: [],
@@ -40,6 +41,8 @@ export async function refreshStandards() {
     store.standards = res.items || [];
   } catch (err) {
     notify(err.message || "加载合规标准失败", "err");
+  } finally {
+    store.standardsLoaded = true;
   }
 }
 
@@ -48,7 +51,7 @@ export async function refreshRules() {
     const res = await api.listFeedbackRules();
     store.rules = res.items || [];
   } catch (err) {
-    notify(err.message || "加载先例库失败", "err");
+    notify(err.message || "加载判标经验库失败", "err");
   }
 }
 

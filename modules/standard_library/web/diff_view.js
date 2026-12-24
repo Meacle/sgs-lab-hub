@@ -97,7 +97,7 @@ export default {
     };
   },
   template: `
-    <div class="space-y-4">
+    <div class="w-full min-w-0 space-y-4">
       <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex gap-1.5 text-xs">
@@ -110,7 +110,7 @@ export default {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sl-fluid-grid">
           <label @dragover="oldDrop.onDragover" @drop="oldDrop.onDrop" class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-lg p-4 text-center cursor-pointer hover:border-emerald-500">
             <div class="font-medium">旧版本 (Baseline)</div>
             <div class="text-slate-500 mt-1">{{ oldFile ? oldFile.name : '点击选择或拖入文件' }}</div>

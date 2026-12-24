@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from modules.compliance_audit import db, routes_audit, routes_standards
+from modules.compliance_audit import db, routes_audit, routes_extract, routes_standards
 
 router = APIRouter()
 router.include_router(routes_standards.router)
 router.include_router(routes_audit.router)
+router.include_router(routes_extract.router)
 
 
 @router.get("/api/compliance/health", tags=["compliance_audit"])

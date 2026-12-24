@@ -12,6 +12,7 @@ const CSS_FILES = [
   "/modules/standard_library/web/styles_layout.css",
   "/modules/standard_library/web/styles_diff.css",
   "/modules/standard_library/web/styles_doc.css",
+  "/modules/standard_library/web/styles_extract.css",
 ];
 
 function ensureModuleStyles() {
@@ -53,7 +54,7 @@ export default {
     return { store, openComparisonById, deleteHistory, shortTime };
   },
   template: `
-    <div class="mod-standard_library mod-library p-5 max-w-7xl space-y-4">
+    <div class="mod-standard_library mod-library w-full min-w-0 max-w-none p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1 text-xs">
           <button @click="store.subTab = 'library'" class="px-3 py-1.5 rounded-lg transition" :class="store.subTab === 'library' ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-600 dark:text-slate-300'">标准台账 ({{ store.documents.length }})</button>
@@ -72,7 +73,8 @@ export default {
 
       <div v-show="store.subTab === 'history'" class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div v-if="!store.comparisons.length" class="p-8 text-center text-sm text-slate-500">暂无历史对比记录</div>
-        <table v-else class="w-full text-xs">
+        <div v-else class="overflow-x-auto">
+          <table class="w-full text-xs">
           <thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-500">
             <tr><th class="px-4 py-2 text-left">模式</th><th class="px-4 py-2 text-left">旧版 → 新版</th><th class="px-4 py-2 text-left">时间</th><th class="px-4 py-2 text-right">操作</th></tr>
           </thead>
@@ -87,7 +89,8 @@ export default {
               </td>
             </tr>
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
     </div>
   `,

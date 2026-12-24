@@ -62,3 +62,14 @@ def get_compliance_verdict_for_report(order_no: str) -> dict[str, Any]:
         else:
             verdict = "PASS"
     return {"order_no": order_no, "verdict": verdict, "latest_audit": latest, "latest_consistency": con}
+
+
+
+def save_extracted_standards(payload: dict[str, Any]) -> dict[str, Any]:
+    """对外契约：把 AI 提炼出的说明书/标签清单写入 check_standards（不依赖 HTTP Request）。"""
+    from modules.compliance_audit.services import standard_extract
+
+    try:
+        return standard_extract.save_extracted_standards(payload)
+    except Exception as exc:
+        return {"ok": False, "error": str(exc) or exc.__class__.__name__}

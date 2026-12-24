@@ -19,6 +19,7 @@ class StandardBody(BaseModel):
     content: str
     note: str = ""
     source_library_doc_id: str = ""
+    prompt_addon: str = ""
 
 
 class SyncFromLibraryBody(BaseModel):
@@ -55,8 +56,8 @@ def list_standards() -> dict[str, Any]:
 def create_standard(body: StandardBody) -> dict[str, Any]:
     ts = db.now()
     sid = db.execute(
-        "INSERT INTO check_standards(code, category, content, note, source_library_doc_id, created_at, updated_at) VALUES(?,?,?,?,?,?,?)",
-        (body.code.strip(), body.category, body.content, body.note, body.source_library_doc_id, ts, ts),
+        "INSERT INTO check_standards(code, category, content, note, source_library_doc_id, prompt_addon, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)",
+        (body.code.strip(), body.category, body.content, body.note, body.source_library_doc_id, body.prompt_addon or "", ts, ts),
     )
     return {"ok": True, "item": db.one("SELECT * FROM check_standards WHERE id = ?", (sid,))}
 
@@ -66,8 +67,8 @@ def update_standard(sid: int, body: StandardBody) -> dict[str, Any]:
     if not db.one("SELECT id FROM check_standards WHERE id = ?", (sid,)):
         raise HTTPException(status_code=404, detail="标准不存在")
     db.execute(
-        "UPDATE check_standards SET code=?, category=?, content=?, note=?, updated_at=? WHERE id=?",
-        (body.code.strip(), body.category, body.content, body.note, db.now(), sid),
+        "UPDATE check_standards SET code=?, category=?, content=?, note=?, prompt_addon=?, updated_at=? WHERE id=?",
+        (body.code.strip(), body.category, body.content, body.note, body.prompt_addon or "", db.now(), sid),
     )
     return {"ok": True, "item": db.one("SELECT * FROM check_standards WHERE id = ?", (sid,))}
 
@@ -79,8 +80,8 @@ def copy_standard(sid: int) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="标准不存在")
     ts = db.now()
     new_id = db.execute(
-        "INSERT INTO check_standards(code, category, content, note, source_library_doc_id, created_at, updated_at) VALUES(?,?,?,?,?,?,?)",
-        (f"{src['code']} (副本)", src["category"], src["content"], src["note"], src.get("source_library_doc_id") or "", ts, ts),
+        "INSERT INTO check_standards(code, category, content, note, source_library_doc_id, prompt_addon, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)",
+        (f"{src['code']} (副本)", src["category"], src["content"], src["note"], src.get("source_library_doc_id") or "", src.get("prompt_addon") or "", ts, ts),
     )
     return {"ok": True, "item": db.one("SELECT * FROM check_standards WHERE id = ?", (new_id,))}
 

@@ -120,7 +120,7 @@ export default {
           expected_tendency: it.status || "GUIDANCE",
           enabled: true,
         });
-        notify("已存入实验室判标先例库");
+        notify("已存入判标经验库");
         await refreshRules();
       } catch (err) {
         notify(err.message || "保存先例失败", "err");
@@ -148,15 +148,23 @@ export default {
     };
   },
   template: `
-    <div class="space-y-4">
-      <div class="ca-card p-4 space-y-3">
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs">
-          <input v-model="form.order_no" placeholder="单号（如 SHHL260001）" class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
-          <input v-model="form.project" placeholder="项目 / 产品名称" class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
-          <select v-model="form.category" class="h-8 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+    <div class="w-full min-w-0 space-y-4">
+      <div v-if="store.standardsLoaded && store.standards.length === 0" data-testid="empty-standards-guide" class="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-1 text-xs">
+          <div class="text-sm font-semibold text-amber-900 dark:text-amber-200">还没有可用的核查标准，先添加标准或让 AI 从标准库提炼说明书/标签要求</div>
+          <p class="text-amber-800 dark:text-amber-300">添加或提炼入库后，下方「核查标准」下拉框会立即可选。</p>
+        </div>
+        <button @click="store.subTab = 'standards'" class="px-4 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:opacity-90">去添加 / AI 提炼核查标准</button>
+      </div>
+
+      <div class="ca-card w-full min-w-0 p-4 space-y-3">
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 text-xs">
+          <input v-model="form.order_no" placeholder="单号（如 SHHL260001）" class="h-9 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
+          <input v-model="form.project" placeholder="项目 / 产品名称" class="h-9 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
+          <select v-model="form.category" class="h-9 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
             <option value="manual">说明书核查</option><option value="label">标签核查</option>
           </select>
-          <select v-model="form.standard_id" class="h-8 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+          <select v-model="form.standard_id" class="h-9 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
             <option value="">请选择合规标准...</option>
             <option v-for="s in store.standards" :key="s.id" :value="s.id">{{ s.code }} [{{ s.category === 'label' ? '标签' : '说明书' }}]</option>
           </select>
@@ -187,11 +195,11 @@ export default {
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="flex flex-wrap gap-3">
-            <label class="flex items-center gap-1"><input type="checkbox" v-model="form.red_flag_check" />红旗风险扫雷</label>
-            <label class="flex items-center gap-1"><input type="checkbox" v-model="form.spellcheck" />拼写语法检查</label>
-            <label class="flex items-center gap-1"><input type="checkbox" v-model="form.incremental" />增量复核锁定 PASS</label>
+        <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <label title="红旗风险扫雷：额外排查前后页参数打架、低标高宣、致命机翻反转等硬伤" class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" v-model="form.red_flag_check" />红旗风险扫雷 <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] cursor-help select-none" title="红旗风险扫雷：额外排查前后页参数打架、低标高宣、致命机翻反转等硬伤">?</span></label>
+            <label title="拼写语法检查：额外排查说明书/标签中的拼写错误、语法问题、标点格式与用词不当" class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" v-model="form.spellcheck" />拼写语法检查 <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] cursor-help select-none" title="拼写语法检查：额外排查说明书/标签中的拼写错误、语法问题、标点格式与用词不当">?</span></label>
+            <label title="增量复核锁定 PASS：二版/三版复查时自动锁定首轮已通过且未改动的页面，只重审不合格项和改动页，防误判提速" class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" v-model="form.incremental" />增量复核锁定 PASS <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] cursor-help select-none" title="增量复核锁定 PASS：二版/三版复查时自动锁定首轮已通过且未改动的页面，只重审不合格项和改动页，防误判提速">?</span></label>
           </div>
           <div class="flex gap-2">
             <button @click="runProfile" :disabled="!uploadedFiles.length" class="h-8 px-3 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40">产品配置画像</button>
@@ -206,7 +214,7 @@ export default {
       </div>
 
       <!-- 核查结果 -->
-      <div v-if="store.activeRun" class="ca-card p-4 space-y-3 text-xs">
+      <div v-if="store.activeRun" class="ca-card w-full min-w-0 p-4 space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-semibold text-sm">
             第 {{ store.activeRun.round }} 轮结果：PASS {{ store.activeRun.pass_count }} / PARTIAL {{ store.activeRun.partial_count }} / FAIL {{ store.activeRun.fail_count }}
@@ -228,7 +236,7 @@ export default {
           <div v-for="(rf, ri) in store.activeRun.result.red_flags" :key="ri">[{{ rf.severity }}] {{ rf.title }}（{{ rf.location }}）：{{ rf.detail }}</div>
         </div>
 
-        <div class="space-y-2 max-h-[480px] overflow-auto">
+        <div class="space-y-2 max-h-[560px] overflow-auto min-w-0">
           <div v-for="(it, idx) in (store.activeRun.result?.items || [])" :key="idx" class="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1">
             <div class="flex items-center justify-between gap-2">
               <div class="font-semibold">
@@ -238,7 +246,7 @@ export default {
               <div class="flex items-center gap-1.5 shrink-0">
                 <span class="px-2 py-0.5 rounded font-medium" :class="statusBadgeClass(it.status)">{{ it.status }}</span>
                 <button v-if="it._locked" @click="unlockClause(it.clause)" class="px-1.5 py-0.5 rounded border text-[10px]">解锁重审</button>
-                <button @click="saveAsPrecedent(it)" class="px-1.5 py-0.5 rounded border text-[10px]">存为先例</button>
+                <button @click="saveAsPrecedent(it)" class="px-1.5 py-0.5 rounded border text-[10px]">存入判标经验</button>
               </div>
             </div>
             <div class="text-slate-600 dark:text-slate-300"><b>位置：</b>{{ it.location || '—' }} · <b>差异分析：</b>{{ it.gap_analysis }}</div>

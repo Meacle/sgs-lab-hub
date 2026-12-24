@@ -1,4 +1,5 @@
-const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, shallowReactive } = window.Vue;
+import { MODEL_PRESETS, createModelSettings } from "./settings_helpers.js";
+const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, shallowReactive, nextTick } = window.Vue;
 
 const MODULE_TABS = ["standard_library", "compliance_audit", "lab_report"];
 
@@ -37,7 +38,7 @@ const app = createApp({
   setup() {
     const dark = ref(localStorage.getItem("sgs_theme") === "dark");
     const version = ref("1.0.0-alpha.0");
-    const activeTab = ref("overview");
+    const activeTab = ref("compliance_audit");
     const modules = ref([]);
     const configs = ref([]);
     const activeConfigId = ref("");
@@ -50,6 +51,7 @@ const app = createApp({
 
     const newOrder = reactive({ order_no: "", product_name: "" });
     const cfgForm = reactive({
+      id: "",
       name: "",
       base_url: "",
       model: "",
@@ -59,7 +61,7 @@ const app = createApp({
     });
 
     const loadedComponents = shallowReactive({});
-    const moduleLoading = ref(false);
+    const moduleLoading = ref(true);
     const moduleError = ref("");
 
     const pdfImgRef = ref(null);
@@ -74,13 +76,21 @@ const app = createApp({
     });
     const caliper = reactive({ dragging: false, x0: 0, y0: 0, x1: 0, y1: 0 });
 
-    const navItems = computed(() => [
-      { key: "overview", label: "工作台总览 / 单号中心" },
-      { key: "standard_library", label: "标准库与对比", badge: "P1" },
-      { key: "compliance_audit", label: "说明书与合规核查", badge: "P2" },
-      { key: "lab_report", label: "测试报告生成", badge: "P3" },
-      { key: "settings", label: "全局设置" },
-    ]);
+    const navItems = [
+      { key: "compliance_audit", label: "说明书与标签核查", icon: "✓", group: "核心主业" },
+      { key: "overview", label: "工作台总览 / 单号中心", icon: "▦", group: "辅助工具" },
+      { key: "standard_library", label: "标准库与对比", icon: "◫", group: "辅助工具" },
+      { key: "lab_report", label: "测试报告生成", icon: "▤", group: "辅助工具" },
+      { key: "settings", label: "全局设置", icon: "⚙", group: "系统" },
+    ];
+
+    const modelSettings = createModelSettings(cfgForm, { showToast: (m) => showToast(m), loadConfigs: () => loadConfigs() });
+    const {
+      modelOptions, modelSearch, modelFetching, modelFetchError, modelFetchMessage,
+      editingHasKey, filteredModelOptions, applyPreset, fetchModels, editConfig, resetCfgForm, saveConfig,
+    } = modelSettings;
+    const modelPresets = MODEL_PRESETS;
+    const visionNotice = ref("");
 
     const activeModel = computed(() => {
       const found = configs.value.find((c) => c.id === activeConfigId.value);
@@ -156,22 +166,6 @@ const app = createApp({
       }
     };
 
-    const saveConfig = async () => {
-      if (!cfgForm.name.trim() || !cfgForm.base_url.trim()) {
-        showToast("请填写配置名称与 Base URL");
-        return;
-      }
-      const r = await fetch("/api/core/configs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...cfgForm, is_active: true }),
-      });
-      if (r.ok) {
-        Object.assign(cfgForm, { name: "", base_url: "", model: "", api_key: "", route_group: "", text_only: false });
-        await loadConfigs();
-        showToast("配置已保存并启用");
-      }
-    };
 
     const deleteConfig = async (id) => {
       const r = await fetch(`/api/core/configs/${id}`, { method: "DELETE" });
@@ -228,11 +222,13 @@ const app = createApp({
 
     const switchTab = async (tab) => {
       activeTab.value = tab;
+      moduleError.value = "";
       if (tab === "overview") {
         await Promise.all([loadOrders(), loadFiles()]);
         return;
       }
-      if (!MODULE_TABS.includes(tab) || loadedComponents[tab]) return;
+      if (!MODULE_TABS.includes(tab)) return;
+      if (loadedComponents[tab]) { moduleLoading.value = false; return; }
       moduleLoading.value = true;
       moduleError.value = "";
       try {
@@ -243,6 +239,14 @@ const app = createApp({
       } finally {
         moduleLoading.value = false;
       }
+    };
+
+    const navigate = async (tab, params = {}) => {
+      await switchTab(tab);
+      const detail = { module: tab, ...params };
+      window.__SGS_PENDING_NAV = detail;
+      await nextTick();
+      window.dispatchEvent(new CustomEvent("sgs:module-navigate", { detail }));
     };
 
     const checkUpdate = async () => {
@@ -328,6 +332,7 @@ const app = createApp({
       attachDropPaste,
       openPdfDrawer,
       switchTab,
+      navigate,
     });
 
     // 全局防误拖跳页
@@ -355,6 +360,41 @@ const app = createApp({
       if (list.length) handleUploadFiles(list);
     };
 
+    let noticeTimer = null;
+    let visionHideTimer = null;
+    let noticePolling = false;
+
+    const showVisionNotice = (msg) => {
+      if (!msg) return;
+      visionNotice.value = String(msg);
+      if (visionHideTimer) clearTimeout(visionHideTimer);
+      visionHideTimer = setTimeout(() => { visionNotice.value = ""; visionHideTimer = null; }, 9000);
+    };
+    const dismissVisionNotice = () => {
+      visionNotice.value = "";
+      if (visionHideTimer) { clearTimeout(visionHideTimer); visionHideTimer = null; }
+    };
+    const pollNotices = async () => {
+      if (noticePolling || document.hidden) return;
+      noticePolling = true;
+      try {
+        const r = await fetch("/api/core/notices", { cache: "no-store" });
+        if (r.ok) {
+          const d = await r.json();
+          if (Array.isArray(d?.items) && d.items.length) {
+            showVisionNotice(d.items[d.items.length - 1]);
+          }
+        }
+      } catch { /* 通知接口未就绪时静默忽略 */
+      } finally {
+        noticePolling = false;
+      }
+    };
+    const onLlmNotice = (e) => {
+      const msg = e.detail?.message || e.detail;
+      if (typeof msg === "string" && msg.trim()) showVisionNotice(msg.trim());
+    };
+
     onMounted(async () => {
       applyTheme();
       window.addEventListener("dragenter", onWinDragEnter);
@@ -362,13 +402,19 @@ const app = createApp({
       window.addEventListener("dragleave", onWinDragLeave);
       window.addEventListener("drop", onWinDrop);
       window.addEventListener("paste", onWinPaste);
+      window.addEventListener("sgs:llm-notice", onLlmNotice);
+      noticeTimer = setInterval(pollNotices, 6000);
       window.SGSHub = {
         uploadFile: uploadFileToVault,
         attachDropPaste,
         openPdfDrawer,
         switchTab,
+        navigate,
       };
-      await Promise.all([loadHealth(), loadModules(), loadConfigs(), loadOrders(), loadFiles()]);
+      await Promise.all([
+        loadHealth(), loadModules(), loadConfigs(), loadOrders(), loadFiles(),
+        switchTab("compliance_audit"),
+      ]);
     });
 
     onBeforeUnmount(() => {
@@ -377,6 +423,9 @@ const app = createApp({
       window.removeEventListener("dragleave", onWinDragLeave);
       window.removeEventListener("drop", onWinDrop);
       window.removeEventListener("paste", onWinPaste);
+      window.removeEventListener("sgs:llm-notice", onLlmNotice);
+      if (noticeTimer) { clearInterval(noticeTimer); noticeTimer = null; }
+      if (visionHideTimer) { clearTimeout(visionHideTimer); visionHideTimer = null; }
     });
 
     return {
@@ -385,8 +434,11 @@ const app = createApp({
       newOrder, cfgForm, toast, dragActive, updateStatus,
       loadedComponents, moduleLoading, moduleError, shellCtx,
       pdfDrawer, pdfImgRef, pdfRenderUrl, caliperRectStyle,
-      toggleTheme, switchTab, activateConfig, saveConfig, deleteConfig,
+      toggleTheme, switchTab, navigate, activateConfig, saveConfig, deleteConfig,
       loadOrders, createOrder, onQuickFileInput, checkUpdate,
+      modelPresets, modelOptions, modelSearch, modelFetching, modelFetchError, modelFetchMessage,
+      editingHasKey, filteredModelOptions, applyPreset, fetchModels, editConfig, resetCfgForm,
+      visionNotice, dismissVisionNotice,
       openPdfDrawer, stepPdfPage, startCaliper, moveCaliper, endCaliper,
     };
   },

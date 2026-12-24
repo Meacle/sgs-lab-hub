@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS check_standards (
     content TEXT NOT NULL,
     note TEXT DEFAULT '',
     source_library_doc_id TEXT DEFAULT '',
+    prompt_addon TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -142,6 +143,9 @@ def init_db() -> Path:
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA foreign_keys=ON;")
             conn.executescript(SCHEMA)
+            std_cols = {row[1] for row in conn.execute("PRAGMA table_info(check_standards)").fetchall()}
+            if "prompt_addon" not in std_cols:
+                conn.execute("ALTER TABLE check_standards ADD COLUMN prompt_addon TEXT NOT NULL DEFAULT ''")
             ts = now()
             # 幂等预置三类提示词
             for cat in ("manual", "label", "consistency"):

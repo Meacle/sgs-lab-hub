@@ -102,9 +102,9 @@ export default {
     };
   },
   template: `
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="sl-fluid-grid w-full min-w-0 grid grid-cols-1 lg:grid-cols-2 gap-4">
       <!-- 横向最严苛对比 -->
-      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+      <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <div>
           <h2 class="text-sm font-semibold">横向最严苛对比矩阵（2~4 份标准）</h2>
           <p class="text-xs text-slate-500 mt-0.5">勾选标准并输入测试项/关键词，自动汇总多标准限值与严苛度对照。</p>
@@ -118,7 +118,7 @@ export default {
           <span v-if="!store.documents.length" class="text-slate-400">标准库为空，请先在台账上传文件。</span>
         </div>
         <div class="flex gap-2 text-xs">
-          <input v-model="query" @keyup.enter="runCompare" placeholder="对比关键词（如 跌落高度 / 拉力 / 警示语）" class="flex-1 h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
+          <input v-model="query" @keyup.enter="runCompare" placeholder="对比关键词（如 跌落高度 / 拉力 / 警示语）" class="flex-1 min-w-0 h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
           <button @click="runCompare" :disabled="!canCompare || comparing" class="h-8 px-3 rounded bg-slate-900 dark:bg-emerald-600 text-white disabled:opacity-40">{{ comparing ? '对比中...' : '对比' }}</button>
           <button @click="exportCompare" :disabled="!canCompare" class="h-8 px-3 rounded border border-slate-300 dark:border-slate-700 disabled:opacity-40">导出</button>
         </div>
@@ -136,7 +136,7 @@ export default {
       </div>
 
       <!-- 跨标准穿透问答 -->
-      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col gap-3">
+      <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col gap-3">
         <div class="flex items-start justify-between gap-2">
           <div>
             <h2 class="text-sm font-semibold">跨标准穿透问答（RAG + AI）</h2>
@@ -145,7 +145,7 @@ export default {
           <label class="flex items-center gap-1 text-xs shrink-0"><input type="checkbox" v-model="askAggregate" />聚合卡片</label>
         </div>
         <div class="flex gap-2 text-xs">
-          <input v-model="question" @keyup.enter="sendAsk" placeholder="例如：婴儿推车在欧标与美标下的静态强度要求差异？" class="flex-1 h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
+          <input v-model="question" @keyup.enter="sendAsk" placeholder="例如：婴儿推车在欧标与美标下的静态强度要求差异？" class="flex-1 min-w-0 h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
           <button v-if="!asking" @click="sendAsk" class="h-8 px-3 rounded bg-slate-900 dark:bg-emerald-600 text-white">提问</button>
           <button v-else @click="stopAsk" class="h-8 px-3 rounded border border-rose-400 text-rose-600">停止</button>
         </div>

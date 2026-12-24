@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.parse
 from typing import Any
 
@@ -26,6 +27,12 @@ class ApiConfigPayload(BaseModel):
     is_active: bool = False
     clear_api_key: bool = False
     extra: dict[str, Any] = {}
+
+
+class FetchModelsPayload(BaseModel):
+    base_url: str = ""
+    api_key: str | None = None
+    config_id: str = ""
 
 
 class OrderPayload(BaseModel):
@@ -90,7 +97,41 @@ def save_config(payload: ApiConfigPayload) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "item": {k: v for k, v in saved.items() if k != "api_key"}}
 
+@router.post("/configs/fetch-models")
+def fetch_models_unsaved(payload: FetchModelsPayload) -> dict[str, Any]:
+    base_url = payload.base_url.strip()
+    api_key = payload.api_key or ""
+    if payload.config_id:
+        saved = db.get_api_config(payload.config_id) or {}
+        base_url = base_url or str(saved.get("base_url") or "").strip()
+        if not api_key or "***" in api_key or "•" in api_key:
+            api_key = str(saved.get("api_key") or "")
+    if not base_url:
+        raise HTTPException(status_code=400, detail="Base URL 不能为空")
+    t0 = time.perf_counter()
+    try:
+        models = sorted({str(m).strip() for m in llm_gateway.list_models({"base_url": base_url, "api_key": api_key}) if str(m).strip()})
+        return {
+            "ok": True,
+            "models": models,
+            "message": f"连接成功，获取到 {len(models)} 个可用模型",
+            "latency_ms": round((time.perf_counter() - t0) * 1000),
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "models": [],
+            "message": llm_gateway.friendly_error(exc),
+            "latency_ms": round((time.perf_counter() - t0) * 1000),
+        }
 
+
+@router.get("/notices")
+def get_notices() -> dict[str, Any]:
+    return {"ok": True, "items": llm_gateway.drain_notices()}
+
+
+@router.post("/configs/{config_id}/activate")
 @router.post("/configs/{config_id}/activate")
 def activate_config(config_id: str) -> dict[str, Any]:
     try:

@@ -91,9 +91,13 @@ export default {
     });
 
     onMounted(async () => {
-      const res = await api.listConsistencyDims();
-      dimensions.value = res.items || [];
-      selectedDims.value = dimensions.value.map((d) => d.key);
+      try {
+        const res = await api.listConsistencyDims();
+        dimensions.value = res.items || [];
+        selectedDims.value = dimensions.value.map((d) => d.key);
+      } catch (err) {
+        notify(err.message || "加载稽核维度失败", "err");
+      }
     });
 
     return {
@@ -104,7 +108,7 @@ export default {
     };
   },
   template: `
-    <div class="space-y-4">
+    <div class="w-full min-w-0 space-y-4">
       <div class="ca-card p-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -130,7 +134,7 @@ export default {
         </div>
 
         <!-- 4 份载体卡片 -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
           <div v-for="c in carriers" :key="c.role" class="ca-dropzone p-3 space-y-2" @dragover="dropFor(c).onDragover" @drop="dropFor(c).onDrop" @paste="onPasteCarrier(c, $event)">
             <div class="flex items-center justify-between gap-2">
               <span class="font-medium">{{ c.label }}</span>
@@ -151,7 +155,7 @@ export default {
       </div>
 
       <!-- 稽核结果 -->
-      <div v-if="store.activeConsistency" class="ca-card p-4 space-y-3 text-xs">
+      <div v-if="store.activeConsistency" class="ca-card w-full min-w-0 p-4 space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-semibold text-sm">
             稽核结论：冲突 {{ store.activeConsistency.conflict_count }} · 缺失 {{ store.activeConsistency.partial_count }} · 一致 {{ store.activeConsistency.match_count }}
