@@ -151,7 +151,7 @@ def test_unified_orders_aggregation(isolated_app: TestClient) -> None:
     assert r_list.status_code == 200
     items = r_list.json()["items"]
     assert len(items) == 1
-    assert items[0]["modules"]["standard_library"]["status"] == "placeholder"
+    assert items[0]["modules"]["standard_library"]["status"] in ("ok", "empty")
 
     r_detail = isolated_app.get("/api/core/orders/SHHL260088")
     assert r_detail.status_code == 200

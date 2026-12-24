@@ -1,11 +1,10 @@
-"""standard_library 空路由占位（Phase 0）。"""
+"""standard_library 模块聚合路由（全部挂载在 /api/library/*）。"""
 from __future__ import annotations
 
 from fastapi import APIRouter
 
-router = APIRouter(prefix="/api/standard_library", tags=["standard_library"])
+from modules.standard_library import routes_diff, routes_library
 
-
-@router.get("/ping")
-def ping() -> dict:
-    return {"ok": True, "module": "standard_library", "phase": 0}
+router = APIRouter()
+router.include_router(routes_library.router)
+router.include_router(routes_diff.router)
