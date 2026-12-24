@@ -228,6 +228,10 @@ const app = createApp({
 
     const switchTab = async (tab) => {
       activeTab.value = tab;
+      if (tab === "overview") {
+        await Promise.all([loadOrders(), loadFiles()]);
+        return;
+      }
       if (!MODULE_TABS.includes(tab) || loadedComponents[tab]) return;
       moduleLoading.value = true;
       moduleError.value = "";

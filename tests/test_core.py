@@ -37,7 +37,7 @@ def test_core_db_tables_and_api_configs(isolated_app: TestClient) -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["ok"] is True
-    assert body["version"] == "1.0.0-alpha.0"
+    assert body["version"] == "1.0.0"
     assert set(body["modules"]) >= {"standard_library", "compliance_audit", "lab_report"}
 
     # 保存 Magpie 风格纯文本配置

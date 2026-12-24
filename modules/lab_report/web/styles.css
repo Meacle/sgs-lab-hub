@@ -1,0 +1,30 @@
+/* lab_report scoped styles (.mod-report) */
+.mod-report {
+  position: relative;
+}
+.mod-report .lr-card {
+  border-radius: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #ffffff;
+}
+.dark .mod-report .lr-card {
+  border-color: rgba(148, 163, 184, 0.16);
+  background: #0f172a;
+}
+.mod-report .lr-dropzone {
+  border: 2px dashed rgba(100, 116, 139, 0.4);
+  border-radius: 0.75rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.mod-report .lr-dropzone:hover {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.05);
+}
+.mod-report .lr-badge-pass { background: #dcfce7; color: #166534; }
+.mod-report .lr-badge-fail { background: #fee2e2; color: #991b1b; }
+.mod-report .lr-badge-partial { background: #fef3c7; color: #92400e; }
+.mod-report .lr-badge-na { background: #e2e8f0; color: #334155; }
+.dark .mod-report .lr-badge-pass { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+.dark .mod-report .lr-badge-fail { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.dark .mod-report .lr-badge-partial { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+.dark .mod-report .lr-badge-na { background: rgba(100, 116, 139, 0.3); color: #cbd5e1; }
