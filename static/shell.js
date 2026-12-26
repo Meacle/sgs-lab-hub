@@ -3,6 +3,14 @@ import { hubState } from "./hub_state.js";
 import OrderBar from "./order_bar.js";
 import JobTracker from "./job_tracker.js";
 import BackupPanel from "./backup_panel.js";
+import {
+  UpdateModal,
+  UpdateSettingsCard,
+  getBadgeTitle,
+  loadUpdateStatus,
+  openUpdateModal,
+  updateState,
+} from "./update_modal.js";
 const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, shallowReactive, nextTick } = window.Vue;
 
 const MODULE_TABS = ["standard_library", "compliance_audit", "lab_report"];
@@ -39,10 +47,10 @@ export function attachDropPaste(target, onFiles) {
 }
 
 const app = createApp({
-  components: { OrderBar, JobTracker, BackupPanel },
+  components: { OrderBar, JobTracker, BackupPanel, UpdateModal, UpdateSettingsCard },
   setup() {
     const dark = ref(localStorage.getItem("sgs_theme") === "dark");
-    const version = ref("1.3.0");
+    const version = ref("1.3.1");
     const activeTab = ref("compliance_audit");
     const modules = ref([]);
     const configs = ref([]);
@@ -52,7 +60,8 @@ const app = createApp({
     const files = ref([]);
     const toast = ref("");
     const dragActive = ref(false);
-    const updateStatus = reactive({ has_update: false, latest_version: "", error: "" });
+    const updateStatus = updateState;
+    const updateBadgeTitle = computed(() => getBadgeTitle());
 
     const newOrder = reactive({ order_no: "", product_name: "" });
     const cfgForm = reactive({
@@ -242,17 +251,7 @@ const app = createApp({
       window.dispatchEvent(new CustomEvent("sgs:module-navigate", { detail }));
     };
 
-    const checkUpdate = async () => {
-      try {
-        const r = await fetch("/api/core/update/check", { method: "POST" });
-        if (r.ok) {
-          const d = await r.json();
-          Object.assign(updateStatus, d);
-        }
-      } catch (err) {
-        updateStatus.error = String(err);
-      }
-    };
+    const checkUpdate = () => openUpdateModal({ autoCheck: true });
 
     const loadPdfMeta = async () => {
       const r = await fetch(`/api/core/files/${pdfDrawer.fileId}/page/${pdfDrawer.pageNo}/meta`);
@@ -434,7 +433,7 @@ const app = createApp({
         getActiveOrder: () => hubState.activeOrder,
       };
       await Promise.all([
-        loadHealth(), loadModules(), loadConfigs(), loadOrders(), loadFiles(),
+        loadHealth(), loadModules(), loadConfigs(), loadOrders(), loadFiles(), loadUpdateStatus(),
         switchTab("compliance_audit"),
       ]);
     });
@@ -457,7 +456,7 @@ const app = createApp({
     return {
       dark, version, activeTab, modules, moduleTabs: MODULE_TABS, navItems,
       configs, activeConfigId, activeModel, activeSecurity, orders, orderQuery, files,
-      newOrder, cfgForm, toast, showToast, dragActive, updateStatus,
+      newOrder, cfgForm, toast, showToast, dragActive, updateStatus, updateBadgeTitle,
       loadedComponents, moduleLoading, moduleError, shellCtx,
       pdfDrawer, pdfImgRef, pdfRenderUrl, caliperRectStyle,
       toggleTheme, switchTab, navigate, activateConfig, saveConfig, deleteConfig,

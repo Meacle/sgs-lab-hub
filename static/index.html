@@ -33,8 +33,11 @@
             <option v-for="c in configs" :key="c.id" :value="c.id">{{ c.name }}{{ c.model ? ' · ' + c.model : '' }}</option>
           </select>
         </div>
-        <button @click="checkUpdate" :title="updateStatus.error || '点击检查更新'" class="h-8 px-2.5 rounded-md sgs-btn-secondary text-xs flex items-center gap-1.5 shrink-0">
-          <span class="w-2 h-2 rounded-full" :class="updateStatus.has_update ? 'bg-amber-500' : 'bg-emerald-500'"></span><span class="font-mono">v{{ version }}</span>
+        <button type="button" @click="checkUpdate" data-testid="version-badge-btn" :title="updateBadgeTitle"
+          class="h-8 px-2.5 rounded-md sgs-btn-secondary text-xs flex items-center gap-1.5 shrink-0 cursor-pointer">
+          <span class="w-2 h-2 rounded-full"
+            :class="!updateStatus.ok && updateStatus.error ? 'bg-rose-500' : (updateStatus.has_update ? 'bg-amber-500' : 'bg-emerald-500')"></span>
+          <span class="font-mono">v{{ version }}</span>
         </button>
         <button @click="toggleTheme" data-testid="theme-toggle-btn" class="h-8 px-2.5 rounded-md sgs-btn-secondary text-xs shrink-0">{{ dark ? '浅色' : '深色' }}</button>
       </div>
@@ -211,6 +214,7 @@
             </div>
           </div>
 
+          <update-settings-card></update-settings-card>
           <backup-panel @toast="showToast"></backup-panel>
         </section>
       </main>
@@ -245,6 +249,7 @@
       <div class="px-6 py-4 rounded-xl bg-white dark:bg-slate-900 text-sm font-medium shadow-xl border border-slate-200 dark:border-slate-700">松开鼠标即可上传到共享文件库</div>
     </div>
 
+    <update-modal @toast="showToast"></update-modal>
     <job-tracker :navigate="navigate"></job-tracker>
 
     <div v-if="toast && activeTab !== 'settings'" role="status" class="fixed top-16 right-5 z-40 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-emerald-700 text-white text-xs shadow-lg">{{ toast }}</div>

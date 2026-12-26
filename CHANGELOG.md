@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.3.1 (2026-12-26)
+
+彻底修复顶栏版本徽章点击无反应问题，补齐「版本与热更新」共享模态框、代理/Release Tag 兼容与中文报错提示。
+
+### 问题修复与热更新增强
+- **修复顶栏 `🟠 vX.X.X` 点击无反应**：原 `checkUpdate()` 仅静默更新圆点颜色而无任何弹窗/报错提示/更新按钮；现已抽离 `static/update_modal.js`，顶栏徽章与「全局设置 → 版本与在线热更新」卡片复用同一套模态框，清晰展示当前/远端版本、更新说明、状态徽章、「重新检查」与「一键安全更新」。
+- **根治静默失败与国内网络代理适配**：`core/updater.py` 优先检查 GitHub `releases/latest`（自动剥离 `v` 前缀），无 Release 时回退最新 Git Tag 与分支 `VERSION`；自动继承环境变量或 Windows 系统代理（兼容 Clash），统一 15s 连接超时；超时、403/429 限流、404、连接异常均在弹窗内展示具体中文报错原因与排查建议，严禁静默吞错。
+- **Windows 覆盖安全与文件锁保护**：`core/updater.py` 在 Windows 下先解压至 `_update_staging`，`restart_helper.bat` 先循环等待旧 PID 退出且 8000 端口完全释放（释放 4 个 SQLite 库文件锁）后，再通过 `robocopy` 排除 `data/`、`venv/`、`.venv/`、`.git/`、`__pycache__/`、`update_config.json` 安全覆盖并重启（保留 `chcp 65001 >nul` 与中文/空格路径双引号保护）。
+- **新增 `tests/test_updater.py`**：覆盖 `v` 前缀版本比对、数据保护黑名单、Zip-Slip 拦截、Release/Tag/Branch 回退、网络异常结构化错误、`/api/core/update/*` 路由与 `restart_helper.bat` 安全检查。
+
+---
+
 ## v1.3.0 (2026-12-26)
 
 全站体验加固、老功能对齐、后台长任务切页不断连与数据安全热备份。

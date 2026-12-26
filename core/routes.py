@@ -381,8 +381,10 @@ def update_save_config(payload: UpdateConfigPayload) -> dict[str, Any]:
 def update_apply() -> dict[str, Any]:
     try:
         return updater.apply_update(spawn_restart=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail=str(exc) or "下载或应用更新失败，请检查网络代理后重试。") from exc
 
 
 # ---------------- active jobs (global pill) ----------------
