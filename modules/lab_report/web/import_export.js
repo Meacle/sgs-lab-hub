@@ -78,7 +78,7 @@ export default {
         <p class="text-xs text-slate-500 mt-0.5">拖入历史 Word 报告自动切片生成母版与 Schema JSON（资产隔离存放于 modules/lab_report/assets/）。</p>
       </div>
 
-      <label @dragover.prevent @drop="onDropScan" class="lr-dropzone block p-6 text-center cursor-pointer">
+      <label data-local-dropzone @dragover.prevent.stop @drop="onDropScan" class="lr-dropzone block p-6 text-center cursor-pointer">
         <div class="font-medium">{{ scanning ? '正在扫描参考报告...' : '拖入或点击选择参考测试报告 (.docx)' }}</div>
         <div class="text-slate-500 mt-1">支持从单份多标准报告中拆出独立标准区块</div>
         <input type="file" accept=".docx" class="hidden" @change="handleScan($event.target.files)" />

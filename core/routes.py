@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from core import contracts, db, file_vault, llm_gateway, sse_runner, updater
+from core import backup, contracts, db, file_vault, llm_gateway, security, sse_runner, updater
 
 router = APIRouter(prefix="/api/core", tags=["core"])
 
@@ -33,6 +33,13 @@ class FetchModelsPayload(BaseModel):
     base_url: str = ""
     api_key: str | None = None
     config_id: str = ""
+
+
+class SanitizationPayload(BaseModel):
+    enabled: bool = False
+    redact_email: bool = True
+    redact_phone: bool = True
+    custom_words: list[str] | str = []
 
 
 class OrderPayload(BaseModel):
@@ -61,6 +68,7 @@ def health() -> dict[str, Any]:
         "version": updater.get_version(),
         "modules": list(mods.keys()),
         "active_model": (active_cfg or {}).get("model", ""),
+        "active_security": security.classify_endpoint((active_cfg or {}).get("base_url", "")) if active_cfg else None,
     }
 
 
@@ -86,6 +94,8 @@ def list_modules() -> dict[str, Any]:
 @router.get("/configs")
 def list_configs() -> dict[str, Any]:
     items = db.list_api_configs(mask_secret=True)
+    for item in items:
+        item["security"] = security.classify_endpoint(item.get("base_url", ""))
     return {"items": items}
 
 
@@ -131,7 +141,6 @@ def get_notices() -> dict[str, Any]:
     return {"ok": True, "items": llm_gateway.drain_notices()}
 
 
-@router.post("/configs/{config_id}/activate")
 @router.post("/configs/{config_id}/activate")
 def activate_config(config_id: str) -> dict[str, Any]:
     try:
@@ -374,3 +383,53 @@ def update_apply() -> dict[str, Any]:
         return updater.apply_update(spawn_restart=True)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+# ---------------- active jobs (global pill) ----------------
+
+@router.get("/jobs/active")
+def list_active_jobs(recent_sec: float = Query(default=300.0, ge=0.0, le=3600.0)) -> dict[str, Any]:
+    return {"ok": True, "items": sse_runner.runner.list_active_tasks(recent_sec=recent_sec)}
+
+
+# ---------------- security (sanitization settings) ----------------
+
+@router.get("/security/settings")
+def get_security_settings() -> dict[str, Any]:
+    return {"ok": True, "settings": security.get_sanitization_settings()}
+
+
+@router.put("/security/settings")
+def save_security_settings(payload: SanitizationPayload) -> dict[str, Any]:
+    saved = security.save_sanitization_settings(payload.model_dump())
+    return {"ok": True, "settings": saved}
+
+
+# ---------------- backup & restore (sqlite3.Connection.backup) ----------------
+
+@router.get("/backup/export")
+def export_backup(include_uploads: bool = Query(default=False)) -> Response:
+    try:
+        zip_bytes, filename = backup.export_backup_zip(include_uploads=include_uploads)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"备份导出失败：{exc}") from exc
+    encoded = urllib.parse.quote(filename)
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{encoded}',
+            "X-Backup-Filename": encoded,
+        },
+    )
+
+
+@router.post("/backup/restore")
+async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
+    raw = await file.read()
+    try:
+        return backup.restore_backup_zip(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"恢复失败：{exc}") from exc

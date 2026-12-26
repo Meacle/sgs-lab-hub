@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.3.0 (2026-12-26)
+
+全站体验加固、老功能对齐、后台长任务切页不断连与数据安全热备份。
+
+### 顶栏全局工作单号与跨模块文件复用
+- **顶栏「📌 当前工作单号」选择器（`static/hub_state.js`、`static/order_bar.js`）**：支持搜索已有单号、展示 `单号 · 样品型号`、一键 `+ 新建单号` 弹窗与「清空/不绑定」，持久化于 `sessionStorage` 并通过 `hub:order-changed` 事件实时联动。
+- **三大模块自动回填**：进入「说明书与标签核查」「跨载体一致性稽核」「测试报告生成」或切换顶栏单号时自动带入 `order_no` 与产品/样品型号（仍支持手动覆盖）。
+- **同单号共享文件一键复用（`order_file_picker.js`）**：核查页与跨载体 4 张载体卡片新增「📂 从当前单号复用已传文件」，直接从 `core.db` `files` 表挂载已上传 PDF/图片，无需重复拖拽。
+
+### 后台长任务切页不断连
+- **后端活跃任务列表 `GET /api/core/jobs/active`**：`core/sse_runner.py` 扩展 `module`、`order_no`、`progress_current`、`progress_total` 与 `meta` 字段，返回运行中及最近 5 分钟内刚结束的后台任务。
+- **全局浮动任务进度胶囊（`static/job_tracker.js`）**：无任务时自动隐藏；切去其他模块仍持续轮询保活显示批次进度（如 `⏳ 说明书核查 [SHHL260001] 4/8 批`），完成/失败后弹出醒目提示横幅，点击「立即查看结果」一键跳回对应模块并打开该次结果记录。
+
+### 功能对齐（Feature Parity）补全
+- **说明书/标签核查**：证据与红旗扫雷中的 `P.X` 页码解析为可点击徽章，一键调起公共 PDF 预览抽屉并带 `highlight_query` 红框定位；客户整改邮件升级为 **中英双语 + 纯文本 / HTML 表格富文本双复制**；跨载体 4 张载体卡片补齐 `data-local-dropzone` 防全局拖拽遮罩抢传，并增加「仅看冲突项」快捷胶囊。
+- **测试报告生成**：补齐 **多标准联合选单** 与编辑页多标准页签切换、条款行内实测数据/备注与附注 `see_note` 编辑、`自动联动判定`（调用 `evaluate_linkage`），以及原始记录/Datasheet 拖拽上传区（自动归档至当前单号共享文件库）。
+
+### 实验室数据安全与全库热备份/恢复
+- **内网/公网模型安全感知徽章（`core/security.py`）**：根据 `base_url` 自动判定并在顶栏与配置列表展示 `🏠 内网/本地`（绿色）或 `☁️ 公网 API`（琥珀色）。
+- **发送公网 API 前自动脱敏（默认关闭）**：全局设置新增可选开关与规则（邮箱、电话及自定义敏感词），仅在目标为公网 API 且开关开启时于 `core/llm_gateway.py` 发包前深拷贝替换，绝不修改本地原始文件。
+- **SQLite 一致性热备份 & 安全恢复（`core/backup.py`）**：新增 `GET /api/core/backup/export?include_uploads=false|true`，强制使用 `sqlite3.Connection.backup()` 打包四库（支持仅数据库轻量备份与含附件完整备份）；新增 `POST /api/core/backup/restore`，执行 Zip-Slip 路径穿越/软链接拦截、SQLite 魔数与 `PRAGMA integrity_check` 校验，并在 `data/_pre_restore_bak/` 自动生成回滚快照后再安全替换。
+
+### 视觉层级、空状态引导与深色模式修复
+- 新增 `static/shell_styles.css` 统一主/次/危险按钮层级并修复深色模式下 `<select>` / `<option>` / `<input>` / `<textarea>` 可读性问题；
+- 「工作台总览 / 单号中心」「说明书与标签核查」「标准库与对比」空状态升级为 1-2-3 步新手引导卡片（含直达按钮）；
+- 清理 `core/routes.py` 中重复的 `activate` 路由装饰器。
+
+---
+
 ## v1.2.0 (2026-12-25)
 
 标准库 AI 2.0：多跳穿透查数、可出打印级 Excel/Word 的标准 Agent 与极致阅标体验，并修复拖拽遮罩与 AI 任务进度不可见问题。

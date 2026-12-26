@@ -384,8 +384,10 @@ def chat_with_reasoning(
     temperature: float | None = 0.1,
  ) -> tuple[str, str]:
     """非流式调用；最多 3 次尝试，兼容参数 400 与视觉 400 自动去图降级。"""
+    from core import security
+    safe_messages = security.sanitize_messages(messages, cfg)
     client = make_client(cfg)
-    kw = build_chat_kwargs(cfg, model, messages, stream=False, temperature=temperature)
+    kw = build_chat_kwargs(cfg, model, safe_messages, stream=False, temperature=temperature)
     vision_retried = param_retried = False
     for attempt in range(3):
         try:
@@ -416,10 +418,12 @@ def chat_stream(
     temperature: float | None = 0.1,
  ) -> Iterator[dict[str, str]]:
     """流式调用；在正文输出前捕获视觉/参数 400 自动回退，避免重复拼接正文。"""
+    from core import security
+    safe_messages = security.sanitize_messages(messages, cfg)
     timeout = _http_timeout(stall_timeout)
     timeout_errors = _timeout_error_types()
     client = make_client(cfg, timeout=timeout, max_retries=0)
-    kw = build_chat_kwargs(cfg, model, messages, stream=True, temperature=temperature)
+    kw = build_chat_kwargs(cfg, model, safe_messages, stream=True, temperature=temperature)
     vision_retried = param_retried = emitted = notice_pending = False
     for attempt in range(3):
         stream = None

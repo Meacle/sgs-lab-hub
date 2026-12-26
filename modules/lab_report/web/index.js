@@ -43,7 +43,7 @@ export default {
       </div>
 
       <ProjectList v-show="store.subTab === 'projects'" />
-      <DataEditor v-show="store.subTab === 'editor'" />
+      <DataEditor v-show="store.subTab === 'editor'" :ctx="ctx" />
       <ImportExport v-show="store.subTab === 'import'" />
     </div>
   `,

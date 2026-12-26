@@ -303,8 +303,11 @@ def start_stream_check(payload: dict[str, Any], cfg: dict[str, Any]):
         return run_check_sync(payload, cfg, emit=emit, cancel_event=cancel_event)
 
     return core_sse_runner.start_task(
-        title=f"合规核查: {payload.get('standard_name') or '标准'}",
+        title=f"说明书核查: {payload.get('standard_name') or '标准'}",
         worker_fn=_worker,
         timeout_sec=3600.0,
         max_retries=0,
+        module="compliance_audit",
+        order_no=str(payload.get("order_no") or "").strip(),
+        meta={"subTab": "manual"},
     )

@@ -1,0 +1,65 @@
+/* SGS Lab Hub shell-wide dark mode readability & button hierarchy polish */
+[v-cloak] { display: none; }
+.caliper-crosshair { cursor: crosshair; user-select: none; }
+
+/* Ensure native <select>, <option>, <input>, <textarea> stay legible in dark mode */
+.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.dark textarea,
+.dark select {
+  color: #f1f5f9;
+  border-color: #334155;
+}
+.dark select,
+.dark select option,
+.dark select optgroup {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b;
+}
+
+/* Unified button hierarchy classes */
+.sgs-btn-primary {
+  background-color: #0f172a;
+  color: #ffffff;
+  border: 1px solid #0f172a;
+}
+.sgs-btn-primary:hover:not(:disabled) { opacity: 0.92; }
+.dark .sgs-btn-primary {
+  background-color: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.sgs-btn-secondary {
+  background-color: #ffffff;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+}
+.sgs-btn-secondary:hover:not(:disabled) { background-color: #f8fafc; }
+.dark .sgs-btn-secondary {
+  background-color: #1e293b;
+  color: #f1f5f9;
+  border-color: #475569;
+}
+.dark .sgs-btn-secondary:hover:not(:disabled) { background-color: #334155; }
+
+.sgs-btn-danger {
+  background-color: transparent;
+  color: #dc2626;
+  border: 1px solid #fca5a5;
+}
+.sgs-btn-danger:hover:not(:disabled) { background-color: #fef2f2; }
+.dark .sgs-btn-danger {
+  color: #fca5a5;
+  border-color: #7f1d1d;
+}
+.dark .sgs-btn-danger:hover:not(:disabled) { background-color: rgba(127, 29, 29, 0.3); }
+
+/* Keep overview cards crisp in dark mode */
+.dark .sgs-step-card {
+  background-color: #0f172a;
+  border-color: #1e293b;
+}

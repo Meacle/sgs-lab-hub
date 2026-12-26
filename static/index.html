@@ -8,27 +8,35 @@
   <script>tailwind.config = { darkMode: "class" };</script>
   <script src="/static/vendor/vue.global.prod.js"></script>
   <script src="/static/vendor/marked.min.js"></script>
-  <style>[v-cloak]{display:none}.caliper-crosshair{cursor:crosshair;user-select:none}</style>
+  <link rel="stylesheet" href="/static/shell_styles.css" />
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
   <div id="app" v-cloak class="min-h-screen flex flex-col">
-    <header class="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 flex items-center justify-between gap-4 sticky top-0 z-30">
+    <header class="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 flex items-center justify-between gap-3 sticky top-0 z-30">
       <div class="flex items-center gap-3 min-w-0">
         <div class="w-8 h-8 rounded-lg bg-slate-900 dark:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center shrink-0">S</div>
-        <div class="truncate"><div class="text-sm font-semibold leading-tight">SGS Lab Hub</div><div class="text-[11px] text-slate-500 dark:text-slate-400">轻工产品实验室一体化工作台</div></div>
+        <div class="truncate"><div class="text-sm font-semibold leading-tight">SGS Lab Hub</div><div class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">轻工产品实验室一体化工作台</div></div>
       </div>
-      <div class="flex items-center gap-2.5 min-w-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <order-bar :orders="orders" @orders-updated="loadOrders" @toast="showToast"></order-bar>
         <div class="flex items-center gap-1.5 text-xs min-w-0">
-          <span class="text-slate-500 dark:text-slate-400 hidden sm:inline">模型:</span>
-          <select :value="activeConfigId" @change="activateConfig($event.target.value)" class="h-8 max-w-[200px] xl:max-w-[240px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs">
+          <span v-if="activeSecurity" data-testid="model-security-badge"
+            class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0"
+            :class="activeSecurity.scope === 'local'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700'
+              : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700'">
+            {{ activeSecurity.label }}
+          </span>
+          <span class="text-slate-500 dark:text-slate-400 hidden lg:inline">模型:</span>
+          <select :value="activeConfigId" @change="activateConfig($event.target.value)" class="h-8 max-w-[180px] xl:max-w-[220px] rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2 text-xs">
             <option value="">未选择模型配置</option>
             <option v-for="c in configs" :key="c.id" :value="c.id">{{ c.name }}{{ c.model ? ' · ' + c.model : '' }}</option>
           </select>
         </div>
-        <button @click="checkUpdate" :title="updateStatus.error || '点击检查更新'" class="h-8 px-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0">
+        <button @click="checkUpdate" :title="updateStatus.error || '点击检查更新'" class="h-8 px-2.5 rounded-md sgs-btn-secondary text-xs flex items-center gap-1.5 shrink-0">
           <span class="w-2 h-2 rounded-full" :class="updateStatus.has_update ? 'bg-amber-500' : 'bg-emerald-500'"></span><span class="font-mono">v{{ version }}</span>
         </button>
-        <button @click="toggleTheme" class="h-8 px-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0">{{ dark ? '浅色' : '深色' }}</button>
+        <button @click="toggleTheme" data-testid="theme-toggle-btn" class="h-8 px-2.5 rounded-md sgs-btn-secondary text-xs shrink-0">{{ dark ? '浅色' : '深色' }}</button>
       </div>
     </header>
 
@@ -38,7 +46,7 @@
           <div v-if="idx === 0 || navItems[idx - 1].group !== item.group" class="px-3 pb-1 text-[11px] font-medium text-slate-400 dark:text-slate-500" :class="idx === 0 ? 'pt-0' : 'pt-3'">{{ item.group === '系统' ? '系统设置' : item.group }}</div>
           <button type="button" @click="switchTab(item.key)"
             class="w-full text-left px-3 py-2 rounded-lg text-sm transition flex items-center gap-2.5"
-            :class="activeTab === item.key ? 'bg-slate-900 text-white dark:bg-emerald-600 font-medium' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'">
+            :class="activeTab === item.key ? 'sgs-btn-primary font-medium' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'">
             <span class="w-4 text-center shrink-0 opacity-90" aria-hidden="true">{{ item.icon }}</span>
             <span class="truncate">{{ item.label }}</span>
           </button>
@@ -53,49 +61,68 @@
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div class="min-w-0"><h1 class="text-xl font-semibold">工作台总览 / 单号中心</h1><p class="text-sm text-slate-500 dark:text-slate-400 mt-1">统一单号聚合入口，动态汇总各模块 public_api.get_order_summary 状态。</p></div>
             <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full w-full sm:w-auto">
-              <input v-model="newOrder.order_no" placeholder="新单号（如 SHHL260001）" class="h-9 px-3 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm min-w-0 max-w-full w-full sm:w-48" />
-              <input v-model="newOrder.product_name" placeholder="产品名称" class="h-9 px-3 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm min-w-0 max-w-full w-full sm:w-40" />
-              <button @click="createOrder" class="h-9 px-4 rounded-md bg-slate-900 dark:bg-emerald-600 text-white text-sm font-medium hover:opacity-90 shrink-0">新建单号</button>
+              <input v-model="newOrder.order_no" placeholder="新单号（如 SHHL260001）" class="h-9 px-3 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm min-w-0 max-w-full w-full sm:w-48" />
+              <input v-model="newOrder.product_name" placeholder="产品名称" class="h-9 px-3 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm min-w-0 max-w-full w-full sm:w-40" />
+              <button @click="createOrder" class="h-9 px-4 rounded-md sgs-btn-primary text-sm font-medium shrink-0">新建单号</button>
             </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div class="text-xs text-slate-500">已登记单号</div><div class="text-2xl font-semibold mt-1">{{ orders.length }}</div></div>
-            <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div class="text-xs text-slate-500">已挂载业务模块</div><div class="text-2xl font-semibold mt-1">{{ modules.length }}</div></div>
+            <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div class="text-xs text-slate-500 dark:text-slate-400">已登记单号</div><div class="text-2xl font-semibold mt-1">{{ orders.length }}</div></div>
+            <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><div class="text-xs text-slate-500 dark:text-slate-400">已挂载业务模块</div><div class="text-2xl font-semibold mt-1">{{ modules.length }}</div></div>
             <div class="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-              <div class="text-xs text-slate-500">共享文件库</div>
-              <div class="flex items-center justify-between mt-1"><span class="text-2xl font-semibold">{{ files.length }}</span><label class="text-xs px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">上传文件<input type="file" class="hidden" @change="onQuickFileInput" /></label></div>
+              <div class="text-xs text-slate-500 dark:text-slate-400">共享文件库</div>
+              <div class="flex items-center justify-between mt-1"><span class="text-2xl font-semibold">{{ files.length }}</span><label class="text-xs px-2.5 py-1 rounded sgs-btn-secondary cursor-pointer">上传文件<input type="file" class="hidden" @change="onQuickFileInput" /></label></div>
             </div>
           </div>
 
           <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
             <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <span class="text-sm font-medium">单号列表</span>
-              <input v-model="orderQuery" @input="loadOrders" placeholder="搜索单号/产品..." class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs min-w-0 max-w-full" />
+              <input v-model="orderQuery" @input="loadOrders" placeholder="搜索单号/产品..." class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs min-w-0 max-w-full" />
             </div>
-            <div v-if="!orders.length" class="p-8 text-center text-sm text-slate-500">暂无单号记录，可在右上角新建或直接拖入/粘贴文件至共享文件库。</div>
+            <div v-if="!orders.length" data-testid="overview-empty-guide" class="p-6 space-y-4">
+              <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">欢迎使用 SGS Lab Hub — 3 步快速开始</div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div class="sgs-step-card p-4 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 space-y-2">
+                  <div class="font-semibold text-slate-900 dark:text-slate-100">第 1 步 · 配置模型</div>
+                  <p class="text-slate-600 dark:text-slate-300">选择内网/本地网关或公网 API（支持自动脱敏），拉取可用模型并启用。</p>
+                  <button type="button" @click="switchTab('settings')" class="h-8 px-3 rounded-md sgs-btn-secondary">去配置模型</button>
+                </div>
+                <div class="sgs-step-card p-4 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 space-y-2">
+                  <div class="font-semibold text-slate-900 dark:text-slate-100">第 2 步 · 入库标准 / AI 提炼</div>
+                  <p class="text-slate-600 dark:text-slate-300">在标准库拖入 PDF/DOCX，或直接去合规模块一键提炼说明书与标签条款。</p>
+                  <button type="button" @click="switchTab('standard_library')" class="h-8 px-3 rounded-md sgs-btn-secondary">前往标准库</button>
+                </div>
+                <div class="sgs-step-card p-4 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 space-y-2">
+                  <div class="font-semibold text-slate-900 dark:text-slate-100">第 3 步 · 绑定单号并开审</div>
+                  <p class="text-slate-600 dark:text-slate-300">在顶栏或右上角新建单号后，核查、稽核与测试报告将自动联动该单号。</p>
+                  <button type="button" @click="switchTab('compliance_audit')" class="h-8 px-3 rounded-md sgs-btn-primary">开始合规核查</button>
+                </div>
+              </div>
+            </div>
             <div v-else class="overflow-x-auto">
               <table class="w-full min-w-[680px] text-sm">
-                <thead class="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500"><tr>
+                <thead class="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400"><tr>
                   <th class="text-left px-4 py-2 font-medium">单号</th><th class="text-left px-4 py-2 font-medium">产品 / 标题</th>
                   <th class="text-left px-4 py-2 font-medium">标准库与对比</th><th class="text-left px-4 py-2 font-medium">合规核查</th><th class="text-left px-4 py-2 font-medium">测试报告</th>
                 </tr></thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800"><tr v-for="o in orders" :key="o.order_no">
                   <td class="px-4 py-2.5 font-mono text-xs">{{ o.order_no }}</td><td class="px-4 py-2.5">{{ o.product_name || o.title || '—' }}</td>
-                  <td class="px-4 py-2.5 text-xs text-slate-500">{{ o.modules?.standard_library?.label || '—' }}</td>
-                  <td class="px-4 py-2.5 text-xs text-slate-500">{{ o.modules?.compliance_audit?.label || '—' }}</td>
-                  <td class="px-4 py-2.5 text-xs text-slate-500">{{ o.modules?.lab_report?.label || '—' }}</td>
+                  <td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ o.modules?.standard_library?.label || '—' }}</td>
+                  <td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ o.modules?.compliance_audit?.label || '—' }}</td>
+                  <td class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">{{ o.modules?.lab_report?.label || '—' }}</td>
                 </tr></tbody>
               </table>
             </div>
           </div>
 
           <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 min-w-0">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h2 class="text-sm font-medium">共享文件库（支持 PDF 电子物理卡尺预览）</h2><span class="text-xs text-slate-500">支持全窗口拖拽 / Ctrl+V 粘贴上传</span></div>
-            <div v-if="!files.length" class="text-xs text-slate-500 py-4 text-center">暂无上传文件</div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h2 class="text-sm font-medium">共享文件库（支持 PDF 电子物理卡尺预览）</h2><span class="text-xs text-slate-500 dark:text-slate-400">支持全窗口拖拽 / Ctrl+V 粘贴上传</span></div>
+            <div v-if="!files.length" class="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">暂无上传文件</div>
             <div v-else class="space-y-2"><div v-for="f in files" :key="f.id" class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 text-xs">
-              <div class="min-w-0 truncate"><span class="font-medium">{{ f.original_name }}</span><span class="text-slate-400 ml-2">{{ f.page_count }} 页 · {{ f.sha256.slice(0, 8) }}</span></div>
-              <button v-if="f.ext === '.pdf'" @click="openPdfDrawer({ fileId: f.id, pageNo: 1, title: f.original_name })" class="px-2.5 py-1 rounded bg-slate-900 dark:bg-emerald-600 text-white shrink-0">卡尺预览</button>
+              <div class="min-w-0 truncate"><span class="font-medium">{{ f.original_name }}</span><span v-if="f.order_no" class="ml-2 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">{{ f.order_no }}</span><span class="text-slate-400 ml-2">{{ f.page_count }} 页 · {{ f.sha256.slice(0, 8) }}</span></div>
+              <button v-if="f.ext === '.pdf'" @click="openPdfDrawer({ fileId: f.id, pageNo: 1, title: f.original_name })" class="px-2.5 py-1 rounded sgs-btn-primary shrink-0">卡尺预览</button>
             </div></div>
           </div>
         </section>
@@ -114,68 +141,77 @@
           <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
             <div class="min-w-0 xl:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-                <div class="min-w-0 space-y-1"><label class="block text-xs text-slate-500">配置名称</label><input v-model="cfgForm.name" placeholder="配置名称（如 DeepSeek 官方）" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" /></div>
-                <div class="min-w-0 space-y-1"><label class="block text-xs text-slate-500">Base URL</label><input v-model="cfgForm.base_url" placeholder="Base URL（如 http://127.0.0.1:8080/v1）" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" /></div>
+                <div class="min-w-0 space-y-1"><label class="block text-xs text-slate-500 dark:text-slate-400">配置名称</label><input v-model="cfgForm.name" placeholder="配置名称（如 DeepSeek 官方）" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" /></div>
+                <div class="min-w-0 space-y-1"><label class="block text-xs text-slate-500 dark:text-slate-400">Base URL</label><input v-model="cfgForm.base_url" placeholder="Base URL（如 http://127.0.0.1:8080/v1）" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" /></div>
               </div>
               <div class="space-y-1.5">
-                <div class="text-xs text-slate-500">快捷预设</div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">快捷预设</div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <button v-for="p in modelPresets" :key="p.key" type="button" @click="applyPreset(p)" class="h-8 px-3 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs hover:bg-slate-100 dark:hover:bg-slate-700">{{ p.label }}</button>
+                  <button v-for="p in modelPresets" :key="p.key" type="button" @click="applyPreset(p)" class="h-8 px-3 rounded-md sgs-btn-secondary text-xs">{{ p.label }}</button>
                 </div>
               </div>
               <div class="min-w-0 space-y-1 text-sm">
-                <label class="block text-xs text-slate-500">API Key</label>
-                <input v-model="cfgForm.api_key" type="password" :placeholder="cfgForm.id && editingHasKey ? '已保存密钥（留空则不修改原密钥）' : 'API Key（填写后点击获取模型列表）'" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
+                <label class="block text-xs text-slate-500 dark:text-slate-400">API Key</label>
+                <input v-model="cfgForm.api_key" type="password" :placeholder="cfgForm.id && editingHasKey ? '已保存密钥（留空则不修改原密钥）' : 'API Key（填写后点击获取模型列表）'" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" data-testid="fetch-models-btn" @click="fetchModels" :disabled="modelFetching" class="h-9 px-3.5 rounded bg-slate-900 dark:bg-emerald-600 text-white text-xs font-medium disabled:opacity-60">{{ modelFetching ? '正在获取…' : '获取模型列表' }}</button>
-                <button type="button" @click="fetchModels" :disabled="modelFetching" class="h-9 px-3 rounded border border-slate-300 dark:border-slate-700 text-xs hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60">测试连接</button>
+                <button type="button" data-testid="fetch-models-btn" @click="fetchModels" :disabled="modelFetching" class="h-9 px-3.5 rounded sgs-btn-primary text-xs font-medium disabled:opacity-60">{{ modelFetching ? '正在获取…' : '获取模型列表' }}</button>
+                <button type="button" @click="fetchModels" :disabled="modelFetching" class="h-9 px-3 rounded sgs-btn-secondary text-xs disabled:opacity-60">测试连接</button>
                 <span v-if="modelFetchError" class="text-xs text-rose-600 dark:text-rose-400 break-words min-w-0">{{ modelFetchError }}</span>
                 <span v-else-if="modelFetchMessage" class="text-xs text-emerald-600 dark:text-emerald-400 break-words min-w-0">{{ modelFetchMessage }}</span>
               </div>
               <div class="min-w-0 space-y-1 text-sm">
-                <label class="block text-xs text-slate-500">搜索模型</label>
-                <input v-model="modelSearch" placeholder="搜索模型关键字..." class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-sm" />
+                <label class="block text-xs text-slate-500 dark:text-slate-400">搜索模型</label>
+                <input v-model="modelSearch" placeholder="搜索模型关键字..." class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm" />
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
                 <div class="min-w-0 space-y-1">
-                  <label class="block text-xs text-slate-500">选择模型</label>
-                  <select data-testid="model-select" v-model="cfgForm.model" class="w-full min-w-0 h-9 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
+                  <label class="block text-xs text-slate-500 dark:text-slate-400">选择模型</label>
+                  <select data-testid="model-select" v-model="cfgForm.model" class="w-full min-w-0 h-9 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm">
                     <option value="">请选择或手动输入模型</option>
                     <option v-for="m in filteredModelOptions" :key="m" :value="m">{{ m }}</option>
                     <option v-if="cfgForm.model && !filteredModelOptions.includes(cfgForm.model)" :value="cfgForm.model">{{ cfgForm.model }}</option>
                   </select>
                 </div>
                 <div class="min-w-0 space-y-1">
-                  <label class="block text-xs text-slate-500">手动输入模型</label>
-                  <input v-model="cfgForm.model" placeholder="模型 ID（也可直接手动输入，支持 provider/model）" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
+                  <label class="block text-xs text-slate-500 dark:text-slate-400">手动输入模型</label>
+                  <input v-model="cfgForm.model" placeholder="模型 ID（也可直接手动输入，支持 provider/model）" class="w-full min-w-0 h-9 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2 pt-1">
-                <button type="button" @click="saveConfig" class="h-9 px-4 rounded bg-slate-900 dark:bg-emerald-600 text-white text-sm">{{ cfgForm.id ? '保存修改' : '保存并启用' }}</button>
-                <button v-if="cfgForm.id" type="button" @click="resetCfgForm" class="h-9 px-3 rounded border border-slate-300 dark:border-slate-700 text-sm">取消编辑</button>
+                <button type="button" @click="saveConfig" class="h-9 px-4 rounded sgs-btn-primary text-sm">{{ cfgForm.id ? '保存修改' : '保存并启用' }}</button>
+                <button v-if="cfgForm.id" type="button" @click="resetCfgForm" class="h-9 px-3 rounded sgs-btn-secondary text-sm">取消编辑</button>
                 <span v-if="toast" class="text-xs text-emerald-600 dark:text-emerald-400">{{ toast }}</span>
               </div>
             </div>
 
             <div class="min-w-0 xl:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
               <div class="text-sm font-medium">已保存配置</div>
-              <div v-if="!configs.length" class="text-xs text-slate-500 py-4 text-center">暂无已保存配置</div>
+              <div v-if="!configs.length" class="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">暂无已保存配置</div>
               <div class="space-y-2">
                 <div v-for="c in configs" :key="c.id" class="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-sm min-w-0">
                   <div class="min-w-0 flex-1">
-                    <div class="font-medium break-words">{{ c.name }} <span v-if="c.is_active" class="text-[11px] text-emerald-600 ml-1">[当前启用]</span></div>
-                    <div class="text-xs text-slate-500 break-all">{{ c.base_url }} · {{ c.model || '未指定模型' }}</div>
+                    <div class="font-medium break-words flex flex-wrap items-center gap-1.5">
+                      <span>{{ c.name }}</span>
+                      <span v-if="c.security" class="px-1.5 py-0.5 rounded-full text-[10px] border"
+                        :class="c.security.scope === 'local' ? 'bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700' : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700'">
+                        {{ c.security.label }}
+                      </span>
+                      <span v-if="c.is_active" class="text-[11px] text-emerald-600 dark:text-emerald-400">[当前启用]</span>
+                    </div>
+                    <div class="text-xs text-slate-500 dark:text-slate-400 break-all">{{ c.base_url }} · {{ c.model || '未指定模型' }}</div>
                   </div>
                   <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
-                    <button type="button" @click="editConfig(c)" class="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700">编辑</button>
-                    <button type="button" @click="activateConfig(c.id)" class="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700">启用</button>
-                    <button type="button" @click="deleteConfig(c.id)" class="px-2.5 py-1 rounded border border-rose-300 text-rose-600">删除</button>
+                    <button type="button" @click="editConfig(c)" class="px-2.5 py-1 rounded sgs-btn-secondary">编辑</button>
+                    <button type="button" @click="activateConfig(c.id)" class="px-2.5 py-1 rounded sgs-btn-secondary">启用</button>
+                    <button type="button" @click="deleteConfig(c.id)" class="px-2.5 py-1 rounded sgs-btn-danger">删除</button>
                   </div>
                 </div>
               </div>
             </div>
           </div>
+
+          <backup-panel @toast="showToast"></backup-panel>
         </section>
       </main>
     </div>
@@ -185,16 +221,16 @@
         <div class="h-12 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div class="truncate text-sm font-medium">{{ pdfDrawer.title || 'PDF 预览与电子物理卡尺' }}</div>
           <div class="flex items-center gap-2 text-xs shrink-0">
-            <button @click="stepPdfPage(-1)" :disabled="pdfDrawer.pageNo <= 1" class="px-2 py-1 rounded border disabled:opacity-40">上一页</button>
+            <button @click="stepPdfPage(-1)" :disabled="pdfDrawer.pageNo <= 1" class="px-2 py-1 rounded sgs-btn-secondary disabled:opacity-40">上一页</button>
             <span class="font-mono">{{ pdfDrawer.pageNo }} / {{ pdfDrawer.meta?.total_pages || '?' }}</span>
-            <button @click="stepPdfPage(1)" :disabled="pdfDrawer.meta && pdfDrawer.pageNo >= pdfDrawer.meta.total_pages" class="px-2 py-1 rounded border disabled:opacity-40">下一页</button>
-            <button @click="pdfDrawer.open = false" class="px-2.5 py-1 rounded bg-slate-900 text-white">关闭</button>
+            <button @click="stepPdfPage(1)" :disabled="pdfDrawer.meta && pdfDrawer.pageNo >= pdfDrawer.meta.total_pages" class="px-2 py-1 rounded sgs-btn-secondary disabled:opacity-40">下一页</button>
+            <button @click="pdfDrawer.open = false" class="px-2.5 py-1 rounded sgs-btn-primary">关闭</button>
           </div>
         </div>
         <div class="px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2">
           <div v-if="pdfDrawer.meta">物理尺寸：<b>{{ pdfDrawer.meta.width_mm }} × {{ pdfDrawer.meta.height_mm }} mm</b> · {{ pdfDrawer.meta.is_vector ? '矢量文字层' : '扫描图' }}</div>
           <div v-if="pdfDrawer.cropMeta" class="text-emerald-700 dark:text-emerald-400 font-medium">选区实测：{{ pdfDrawer.cropMeta.crop_width_mm }} × {{ pdfDrawer.cropMeta.crop_height_mm }} mm</div>
-          <div v-else class="text-slate-500">在页面上拖拽拉框可测量物理 mm 尺寸并局部高清裁切</div>
+          <div v-else class="text-slate-500 dark:text-slate-400">在页面上拖拽拉框可测量物理 mm 尺寸并局部高清裁切</div>
         </div>
         <div class="flex-1 overflow-auto p-4 bg-slate-200/70 dark:bg-slate-950 flex justify-center">
           <div class="relative inline-block caliper-crosshair" @mousedown="startCaliper" @mousemove="moveCaliper" @mouseup="endCaliper">
@@ -209,7 +245,11 @@
       <div class="px-6 py-4 rounded-xl bg-white dark:bg-slate-900 text-sm font-medium shadow-xl border border-slate-200 dark:border-slate-700">松开鼠标即可上传到共享文件库</div>
     </div>
 
-    <div v-if="visionNotice" role="status" data-testid="vision-fallback-toast" class="fixed bottom-5 right-5 z-50 max-w-md rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-xl dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 flex items-start gap-3">
+    <job-tracker :navigate="navigate"></job-tracker>
+
+    <div v-if="toast && activeTab !== 'settings'" role="status" class="fixed top-16 right-5 z-40 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-emerald-700 text-white text-xs shadow-lg">{{ toast }}</div>
+
+    <div v-if="visionNotice" role="status" data-testid="vision-fallback-toast" class="fixed bottom-5 left-5 z-50 max-w-md rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-xl dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100 flex items-start gap-3">
       <div class="min-w-0 flex-1 leading-relaxed"><span class="font-semibold">已自动切换纯文本模式：</span>{{ visionNotice }}</div>
       <button type="button" @click="dismissVisionNotice" class="shrink-0 px-2.5 py-1 rounded-md bg-amber-600 text-white text-xs hover:bg-amber-700">知道了</button>
     </div>

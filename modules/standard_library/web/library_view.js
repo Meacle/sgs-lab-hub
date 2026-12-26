@@ -331,7 +331,28 @@ export default {
 
       <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto max-w-full">
         <div v-if="store.docsLoading" class="p-8 text-center text-sm text-slate-500">加载标准台账中...</div>
-        <div v-else-if="!filteredDocs.length" class="p-8 text-center text-sm text-slate-500">标准库暂无文档，请拖入文件或导入同事分享的快照 ZIP。</div>
+        <div v-else-if="!filteredDocs.length" data-testid="library-empty-guide" class="p-6 space-y-4">
+          <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">标准库快速开始 — 3 步建立团队标准知识库</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2">
+              <div class="font-semibold text-slate-900 dark:text-slate-100">1. 配置 AI 模型</div>
+              <p class="text-slate-600 dark:text-slate-300">开启标准 AI 助手、多跳穿透查数与双语条款翻译能力。</p>
+              <button type="button" @click="ctx.switchTab('settings')" class="h-7 px-3 rounded sgs-btn-secondary">去配置模型</button>
+            </div>
+            <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2">
+              <div class="font-semibold text-slate-900 dark:text-slate-100">2. 入库标准 / 导入快照</div>
+              <p class="text-slate-600 dark:text-slate-300">将标准 PDF / DOCX / XLSX 拖入上方虚线框，或导入同事分享的快照 ZIP。</p>
+              <label class="inline-flex items-center h-7 px-3 rounded sgs-btn-primary cursor-pointer font-medium">
+                选择标准入库<input type="file" multiple accept=".pdf,.docx,.xlsx,.xlsm" class="hidden" @change="onFileInput" />
+              </label>
+            </div>
+            <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2">
+              <div class="font-semibold text-slate-900 dark:text-slate-100">3. 一键提炼并开审</div>
+              <p class="text-slate-600 dark:text-slate-300">标准入库后点击「AI 提炼说明书/标签要求」，直连同步至合规核查模块。</p>
+              <button type="button" @click="ctx.switchTab('compliance_audit')" class="h-7 px-3 rounded sgs-btn-secondary">前往合规核查</button>
+            </div>
+          </div>
+        </div>
         <table v-else class="w-full text-xs">
           <thead class="bg-slate-50 dark:bg-slate-800/60 text-slate-500">
             <tr>

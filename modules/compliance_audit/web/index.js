@@ -1,9 +1,11 @@
+import * as api from "/modules/compliance_audit/web/api.js";
 import ConsistencyView from "/modules/compliance_audit/web/consistency_view.js";
 import ManualAudit from "/modules/compliance_audit/web/manual_audit.js";
 import PromptsView from "/modules/compliance_audit/web/prompts_view.js";
 import StandardsView from "/modules/compliance_audit/web/standards_view.js";
 import RulesView from "/modules/compliance_audit/web/rules_view.js";
 import {
+  notify,
   refreshConfig,
   refreshConsistencyAudits,
   refreshHistory,
@@ -33,17 +35,28 @@ export default {
     ctx: { type: Object, required: true },
   },
   setup() {
-    const applyNav = (moduleName, subTab) => {
-      if (moduleName === "compliance_audit" && VALID_SUBTABS.includes(subTab)) {
+    const applyNav = async (moduleName, subTab, runId) => {
+      if (moduleName !== "compliance_audit") return false;
+      if (VALID_SUBTABS.includes(subTab)) {
         store.subTab = subTab;
-        return true;
       }
-      return false;
+      if (runId) {
+        try {
+          const detail = await api.getHistory(runId);
+          if (detail?.item) {
+            store.activeRun = detail.item;
+            store.subTab = "manual";
+          }
+        } catch (err) {
+          notify(err?.message || "加载指定核查结果失败", "err");
+        }
+      }
+      return true;
     };
 
     const onModuleNavigate = (e) => {
       const detail = e?.detail || {};
-      applyNav(detail.module, detail.subTab);
+      applyNav(detail.module, detail.subTab, detail.run_id);
     };
 
     watch(
@@ -57,7 +70,8 @@ export default {
     onMounted(async () => {
       ensureStyles();
       const pending = window.__SGS_PENDING_NAV;
-      if (pending && applyNav(pending.module, pending.subTab)) {
+      if (pending && pending.module === "compliance_audit") {
+        await applyNav(pending.module, pending.subTab, pending.run_id);
         delete window.__SGS_PENDING_NAV;
       }
       window.addEventListener("sgs:module-navigate", onModuleNavigate);

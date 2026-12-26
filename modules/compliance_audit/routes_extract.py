@@ -91,6 +91,8 @@ def extract_from_library_async(body: ExtractLibraryBody) -> dict[str, Any]:
         worker_fn=_worker,
         timeout_sec=3600,
         max_retries=0,
+        module="compliance_audit",
+        meta={"subTab": "standards"},
     )
     return {"ok": True, "task_id": rec.task_id}
 
@@ -142,6 +144,8 @@ async def extract_upload_async(file: UploadFile = File(...)) -> dict[str, Any]:
             worker_fn=_worker,
             timeout_sec=3600,
             max_retries=0,
+            module="compliance_audit",
+            meta={"subTab": "standards"},
         )
     except Exception:
         try:

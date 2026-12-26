@@ -1,11 +1,13 @@
 import * as api from "/modules/compliance_audit/web/api.js";
+import OrderFilePicker from "/modules/compliance_audit/web/order_file_picker.js";
 import { notify, refreshConfig, refreshConsistencyAudits, store } from "/modules/compliance_audit/web/store.js";
 import { makeDropHandlers, statusBadgeClass } from "/modules/compliance_audit/web/util.js";
 
-const { ref, reactive, computed, onMounted } = window.Vue;
+const { ref, reactive, computed, onMounted, onBeforeUnmount } = window.Vue;
 
 export default {
   name: "ComplianceConsistencyView",
+  components: { OrderFilePicker },
   props: { ctx: { type: Object, required: true } },
   setup() {
     const orderNo = ref("");
@@ -23,10 +25,22 @@ export default {
       { role: "spec", label: "申请单 / 规格表 (Spec)", file_id: "", file_name: "", manual_text: "" },
     ]);
 
+    const syncFromActiveOrder = (order) => {
+      if (!order || !order.order_no) return;
+      orderNo.value = order.order_no;
+      if (order.product_name) project.value = order.product_name;
+    };
+
+    const onOrderChanged = (e) => syncFromActiveOrder(e?.detail?.activeOrder);
+
     const toggleDim = (key) => {
       const idx = selectedDims.value.indexOf(key);
       if (idx >= 0) selectedDims.value.splice(idx, 1);
       else selectedDims.value.push(key);
+    };
+
+    const toggleOnlyConflicts = () => {
+      statusFilter.value = statusFilter.value === "CONFLICT" ? "all" : "CONFLICT";
     };
 
     const uploadToCarrier = async (carrier, files) => {
@@ -40,6 +54,13 @@ export default {
       } catch (err) {
         notify(err.message || "上传失败", "err");
       }
+    };
+
+    const attachCarrierFile = (carrier, rec) => {
+      if (!rec?.id) return;
+      carrier.file_id = rec.id;
+      carrier.file_name = rec.original_name;
+      notify(`已为 ${carrier.label} 复用文件: ${carrier.file_name}`);
     };
 
     const dropFor = (carrier) => makeDropHandlers((files) => uploadToCarrier(carrier, files));
@@ -91,6 +112,8 @@ export default {
     });
 
     onMounted(async () => {
+      syncFromActiveOrder(window.HubState?.activeOrder);
+      window.addEventListener("hub:order-changed", onOrderChanged);
       try {
         const res = await api.listConsistencyDims();
         dimensions.value = res.items || [];
@@ -100,9 +123,14 @@ export default {
       }
     });
 
+    onBeforeUnmount(() => {
+      window.removeEventListener("hub:order-changed", onOrderChanged);
+    });
+
     return {
       store, orderNo, project, dimensions, selectedDims, customFieldInput, statusFilter, running,
-      carriers, filteredRows, toggleDim, uploadToCarrier, dropFor, onPasteCarrier, runAudit,
+      carriers, filteredRows, toggleDim, toggleOnlyConflicts, uploadToCarrier, attachCarrierFile,
+      dropFor, onPasteCarrier, runAudit, notify,
       exportDocx: (id) => api.exportConsistencyDocx(id).catch((e) => notify(e.message, "err")),
       statusBadgeClass,
     };
@@ -113,16 +141,15 @@ export default {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-semibold">跨载体参数一致性稽核（支持拖拽与 Ctrl+V 贴图）</h2>
-            <p class="text-xs text-slate-500">上传 2~4 份载体自动比对冲突参数；纯文本模型（text_only）上传图片时自动拦截提示。</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400">上传 2~4 份载体自动比对冲突参数；纯文本模型（text_only）上传图片时自动拦截提示。</p>
           </div>
-          <div class="flex items-center gap-2 text-xs">
-            <input v-model="orderNo" placeholder="单号（如 SHHL260001）" class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
-            <input v-model="project" placeholder="项目/产品名" class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
-            <button @click="runAudit" :disabled="running" class="h-8 px-3.5 rounded bg-slate-900 dark:bg-emerald-600 text-white disabled:opacity-40">{{ running ? '稽核中...' : '开始跨载体稽核' }}</button>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <input v-model="orderNo" data-testid="consistency-order-no-input" placeholder="单号（如 SHHL260001）" class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
+            <input v-model="project" data-testid="consistency-project-input" placeholder="项目/产品名" class="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
+            <button @click="runAudit" :disabled="running" class="h-8 px-3.5 rounded sgs-btn-primary font-medium disabled:opacity-40">{{ running ? '稽核中...' : '开始跨载体稽核' }}</button>
           </div>
         </div>
 
-        <!-- 8 大必查维度可勾选胶囊 -->
         <div class="space-y-2 text-xs">
           <div class="font-medium text-slate-600 dark:text-slate-300">必查维度（点击切换勾选）：</div>
           <div class="flex flex-wrap gap-1.5">
@@ -130,17 +157,19 @@ export default {
               {{ d.label }}
             </button>
           </div>
-          <input v-model="customFieldInput" placeholder="自定义增补维度（逗号分隔，如：轮胎气压, 包装语言）" class="w-full h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-transparent" />
+          <input v-model="customFieldInput" placeholder="自定义增补维度（逗号分隔，如：轮胎气压, 包装语言）" class="w-full h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100" />
         </div>
 
-        <!-- 4 份载体卡片 -->
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
-          <div v-for="c in carriers" :key="c.role" class="ca-dropzone p-3 space-y-2" @dragover="dropFor(c).onDragover" @drop="dropFor(c).onDrop" @paste="onPasteCarrier(c, $event)">
-            <div class="flex items-center justify-between gap-2">
+          <div v-for="c in carriers" :key="c.role" data-local-dropzone class="ca-dropzone p-3 space-y-2" @dragover="dropFor(c).onDragover" @drop="dropFor(c).onDrop" @paste="onPasteCarrier(c, $event)">
+            <div class="flex items-center justify-between gap-1.5 flex-wrap">
               <span class="font-medium">{{ c.label }}</span>
-              <label class="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-                上传文件<input type="file" class="hidden" @change="uploadToCarrier(c, $event.target.files)" />
-              </label>
+              <div class="flex items-center gap-1">
+                <OrderFilePicker :order-no="orderNo" :compact="true" @pick="rec => attachCarrierFile(c, rec)" @error="m => notify(m, 'err')" />
+                <label class="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-600 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                  上传<input type="file" class="hidden" @change="uploadToCarrier(c, $event.target.files)" />
+                </label>
+              </div>
             </div>
             <div v-if="c.file_name" class="flex items-center justify-between text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 px-2 py-1 rounded">
               <span class="truncate">{{ c.file_name }}</span>
@@ -149,22 +178,22 @@ export default {
                 <button @click="c.file_id = ''; c.file_name = ''" class="text-rose-500">移除</button>
               </div>
             </div>
-            <textarea v-model="c.manual_text" rows="2" placeholder="或直接粘贴该载体关键参数文本 / 在此处 Ctrl+V 粘贴截图..." class="w-full p-2 rounded border border-slate-200 dark:border-slate-800 bg-transparent"></textarea>
+            <textarea v-model="c.manual_text" rows="2" placeholder="或直接粘贴该载体关键参数文本 / 在此处 Ctrl+V 粘贴截图..." class="w-full p-2 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"></textarea>
           </div>
         </div>
       </div>
 
-      <!-- 稽核结果 -->
       <div v-if="store.activeConsistency" class="ca-card w-full min-w-0 p-4 space-y-3 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="font-semibold text-sm">
             稽核结论：冲突 {{ store.activeConsistency.conflict_count }} · 缺失 {{ store.activeConsistency.partial_count }} · 一致 {{ store.activeConsistency.match_count }}
           </div>
-          <div class="flex items-center gap-2">
-            <select v-model="statusFilter" class="h-7 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" @click="toggleOnlyConflicts" class="ca-pill" :class="{ active: statusFilter === 'CONFLICT' }">仅看冲突项</button>
+            <select v-model="statusFilter" class="h-7 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
               <option value="all">全部维度</option><option value="CONFLICT">仅看冲突</option><option value="PARTIAL">仅看缺失</option><option value="MATCH">一致</option>
             </select>
-            <button @click="exportDocx(store.activeConsistency.id)" class="h-7 px-3 rounded bg-slate-900 dark:bg-emerald-600 text-white">导出 Word</button>
+            <button @click="exportDocx(store.activeConsistency.id)" class="h-7 px-3 rounded sgs-btn-primary">导出 Word</button>
           </div>
         </div>
         <div v-for="(r, idx) in filteredRows" :key="idx" class="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1.5">

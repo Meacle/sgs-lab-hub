@@ -1,4 +1,8 @@
 import { MODEL_PRESETS, createModelSettings } from "./settings_helpers.js";
+import { hubState } from "./hub_state.js";
+import OrderBar from "./order_bar.js";
+import JobTracker from "./job_tracker.js";
+import BackupPanel from "./backup_panel.js";
 const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, shallowReactive, nextTick } = window.Vue;
 
 const MODULE_TABS = ["standard_library", "compliance_audit", "lab_report"];
@@ -35,9 +39,10 @@ export function attachDropPaste(target, onFiles) {
 }
 
 const app = createApp({
+  components: { OrderBar, JobTracker, BackupPanel },
   setup() {
     const dark = ref(localStorage.getItem("sgs_theme") === "dark");
-    const version = ref("1.0.0-alpha.0");
+    const version = ref("1.3.0");
     const activeTab = ref("compliance_audit");
     const modules = ref([]);
     const configs = ref([]);
@@ -51,13 +56,7 @@ const app = createApp({
 
     const newOrder = reactive({ order_no: "", product_name: "" });
     const cfgForm = reactive({
-      id: "",
-      name: "",
-      base_url: "",
-      model: "",
-      api_key: "",
-      route_group: "",
-      text_only: false,
+      id: "", name: "", base_url: "", model: "", api_key: "", route_group: "", text_only: false,
     });
 
     const loadedComponents = shallowReactive({});
@@ -66,13 +65,7 @@ const app = createApp({
 
     const pdfImgRef = ref(null);
     const pdfDrawer = reactive({
-      open: false,
-      fileId: "",
-      pageNo: 1,
-      title: "",
-      highlight: "",
-      meta: null,
-      cropMeta: null,
+      open: false, fileId: "", pageNo: 1, title: "", highlight: "", meta: null, cropMeta: null,
     });
     const caliper = reactive({ dragging: false, x0: 0, y0: 0, x1: 0, y1: 0 });
 
@@ -92,10 +85,9 @@ const app = createApp({
     const modelPresets = MODEL_PRESETS;
     const visionNotice = ref("");
 
-    const activeModel = computed(() => {
-      const found = configs.value.find((c) => c.id === activeConfigId.value);
-      return found ? found.model || found.name : "";
-    });
+    const activeConfig = computed(() => configs.value.find((c) => c.id === activeConfigId.value) || null);
+    const activeModel = computed(() => (activeConfig.value ? activeConfig.value.model || activeConfig.value.name : ""));
+    const activeSecurity = computed(() => activeConfig.value?.security || null);
 
     const pdfRenderUrl = computed(() => {
       if (!pdfDrawer.open || !pdfDrawer.fileId) return "";
@@ -204,9 +196,10 @@ const app = createApp({
     };
 
     const handleUploadFiles = async (fileList) => {
+      const ordNo = hubState.activeOrder?.order_no || "";
       for (const f of fileList) {
         try {
-          await uploadFileToVault(f, { orderNo: "", module: activeTab.value === "overview" ? "core" : activeTab.value });
+          await uploadFileToVault(f, { orderNo: ordNo, module: activeTab.value === "overview" ? "core" : activeTab.value });
         } catch (err) {
           console.error(err);
         }
@@ -328,11 +321,13 @@ const app = createApp({
 
     const shellCtx = reactive({
       activeModel,
+      activeOrder: computed(() => hubState.activeOrder),
       uploadFile: uploadFileToVault,
       attachDropPaste,
       openPdfDrawer,
       switchTab,
       navigate,
+      toast: showToast,
     });
 
     // 全局防误拖跳页
@@ -435,6 +430,8 @@ const app = createApp({
         openPdfDrawer,
         switchTab,
         navigate,
+        toast: showToast,
+        getActiveOrder: () => hubState.activeOrder,
       };
       await Promise.all([
         loadHealth(), loadModules(), loadConfigs(), loadOrders(), loadFiles(),
@@ -459,8 +456,8 @@ const app = createApp({
 
     return {
       dark, version, activeTab, modules, moduleTabs: MODULE_TABS, navItems,
-      configs, activeConfigId, activeModel, orders, orderQuery, files,
-      newOrder, cfgForm, toast, dragActive, updateStatus,
+      configs, activeConfigId, activeModel, activeSecurity, orders, orderQuery, files,
+      newOrder, cfgForm, toast, showToast, dragActive, updateStatus,
       loadedComponents, moduleLoading, moduleError, shellCtx,
       pdfDrawer, pdfImgRef, pdfRenderUrl, caliperRectStyle,
       toggleTheme, switchTab, navigate, activateConfig, saveConfig, deleteConfig,
