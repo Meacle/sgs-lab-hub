@@ -50,7 +50,7 @@ const app = createApp({
   components: { OrderBar, JobTracker, BackupPanel, UpdateModal, UpdateSettingsCard },
   setup() {
     const dark = ref(localStorage.getItem("sgs_theme") === "dark");
-    const version = ref("1.3.1");
+    const version = ref("1.3.2");
     const activeTab = ref("compliance_audit");
     const modules = ref([]);
     const configs = ref([]);

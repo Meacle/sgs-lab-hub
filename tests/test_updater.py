@@ -213,7 +213,24 @@ def test_restart_helper_bat_safety_guards():
     bat = (paths.BASE_DIR / "restart_helper.bat").read_text(encoding="utf-8")
     assert "chcp 65001 >nul" in bat
     assert 'pushd "%APP_DIR%"' in bat
+    assert "ARG_APP_DIR=%~3" in bat
     assert "WAIT_LOOP" in bat
     assert "robocopy" in bat
+    assert 'set "ROBO_RC=!ERRORLEVEL!"' in bat
+    assert "if !ROBO_RC! GEQ 8" in bat
+    assert "robocopy 错误码 !ROBO_RC!" in bat
     for protected in ('"data"', '"venv"', '"update_config.json"'):
         assert protected in bat
+
+
+def test_stage_restart_helper_copies_to_temp_dir(tmp_path: Path):
+    src = tmp_path / "restart_helper.bat"
+    src.write_text("@echo off\r\necho ok\r\n", encoding="utf-8")
+    staged = updater._stage_restart_helper(src)
+    try:
+        assert staged.is_file()
+        assert staged.parent.resolve() != src.parent.resolve()
+        assert staged.read_text(encoding="utf-8") == src.read_text(encoding="utf-8")
+    finally:
+        staged.unlink(missing_ok=True)
+

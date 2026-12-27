@@ -1,7 +1,14 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
-set "APP_DIR=%~dp0"
+set "OLD_PID=%~1"
+set "STAGING_DIR=%~2"
+set "ARG_APP_DIR=%~3"
+if not "%ARG_APP_DIR%"=="" (
+    set "APP_DIR=%ARG_APP_DIR%"
+) else (
+    set "APP_DIR=%~dp0"
+)
 if "%APP_DIR:~-1%"=="\" set "APP_DIR=%APP_DIR:~0,-1%"
 pushd "%APP_DIR%"
 if errorlevel 1 (
@@ -17,8 +24,6 @@ echo ==========================================================
 echo.
 
 rem 1. 结束旧服务进程并循环等待退出，确保 SQLite 数据库文件锁彻底释放
-set "OLD_PID=%~1"
-set "STAGING_DIR=%~2"
 timeout /t 2 /nobreak >nul
 if not "%OLD_PID%"=="" (
     taskkill /PID "%OLD_PID%" /F >nul 2>nul
@@ -55,8 +60,9 @@ if not "%STAGING_DIR%"=="" (
     if exist "%STAGING_DIR%" (
         echo [2/4] 正在安全覆盖程序文件（严格保护 data\、venv\、update_config.json）...
         robocopy "%STAGING_DIR%" "%APP_DIR%" /E /R:3 /W:1 /NFL /NDL /NJH /NJS /NP /XD "data" "venv" ".venv" ".git" "__pycache__" "_pre_restore_bak" "_update_staging" /XF "update_config.json" >nul
-        if errorlevel 8 (
-            echo [错误] 文件覆盖失败（robocopy 错误码 %ERRORLEVEL%），已保留原有数据目录。
+        set "ROBO_RC=!ERRORLEVEL!"
+        if !ROBO_RC! GEQ 8 (
+            echo [错误] 文件覆盖失败（robocopy 错误码 !ROBO_RC!），已保留原有数据目录。
             pause
             popd
             exit /b 1

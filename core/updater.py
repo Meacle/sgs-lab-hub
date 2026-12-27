@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 from datetime import datetime
@@ -423,6 +424,13 @@ def _download_archive_bytes(repo: str, branch: str, latest_tag: str = "") -> byt
     raise RuntimeError(f"{err_msg} {hint}".strip())
 
 
+def _stage_restart_helper(helper: Path) -> Path:
+    """将 restart_helper.bat 拷贝至系统临时目录再启动，避免热更新覆盖自身引发偏移错位。"""
+    tmp_helper = Path(tempfile.gettempdir()) / f"sgs_restart_helper_{os.getpid()}.bat"
+    shutil.copy2(helper, tmp_helper)
+    return tmp_helper
+
+
 def apply_update(base_dir: Path = BASE_DIR, spawn_restart: bool = True) -> dict[str, Any]:
     cfg = get_config(base_dir)
     repo, branch = cfg["repo"], cfg["branch"]
@@ -433,7 +441,7 @@ def apply_update(base_dir: Path = BASE_DIR, spawn_restart: bool = True) -> dict[
 
     zip_bytes = _download_archive_bytes(repo, branch, latest_tag=latest_tag)
 
-    # Windows 运行态优先解压至暂存目录，由 restart_helper.bat 等待旧进程退出释放 SQLite 锁后再覆盖
+    # Windows 运行态优先解压至暂存目录，由拷贝到临时目录的 restart_helper.bat 等待旧进程退出释放 SQLite 锁后再覆盖
     if spawn_restart and sys.platform == "win32":
         staging_dir = base_dir / "_update_staging"
         if staging_dir.exists():
@@ -444,8 +452,9 @@ def apply_update(base_dir: Path = BASE_DIR, spawn_restart: bool = True) -> dict[
         restarting = False
         helper = base_dir / "restart_helper.bat"
         if helper.is_file():
+            run_helper = _stage_restart_helper(helper)
             subprocess.Popen(
-                ["cmd.exe", "/c", "start", "", str(helper), str(os.getpid()), str(staging_dir)],
+                ["cmd.exe", "/c", "start", "", str(run_helper), str(os.getpid()), str(staging_dir), str(base_dir)],
                 cwd=str(base_dir),
                 creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
                 close_fds=True,

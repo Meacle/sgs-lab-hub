@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.2 (2026-12-27)
+
+Windows 热更新重启脚本安全加固补丁，彻底消除脚本自覆盖偏移风险并修复 `robocopy` 错误码打印。
+
+### 修复
+- **`restart_helper.bat` 先拷贝至系统临时目录再启动**：`core/updater.py` 新增 `_stage_restart_helper()`，Windows 热更新时先将 `restart_helper.bat` 拷贝至 `%TEMP%\sgs_restart_helper_<pid>.bat` 并传入项目目录作为第 3 参数，防止后续版本更新 `.bat` 本身时出现自覆盖偏移错位。
+- **修复 `robocopy` 错误码打印**：使用 `set "ROBO_RC=!ERRORLEVEL!"` 与 `if !ROBO_RC! GEQ 8` 判断并输出 `!ROBO_RC!`，避免复合 `if` 块中 `%ERRORLEVEL%` 提前展开显示旧值。
+- **默认版本文案同步**：更新 `static/shell.js` 与 `static/update_modal.js` 的初始回退版本号为 `1.3.2`，补充 `tests/test_updater.py` 回归断言。
+
+---
+
 ## v1.3.1 (2026-12-26)
 
 彻底修复顶栏版本徽章点击无反应问题，补齐「版本与热更新」共享模态框、代理/Release Tag 兼容与中文报错提示。
